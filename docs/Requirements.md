@@ -214,6 +214,8 @@ Prose outside the markers is preserved.
 | [REQ199.md](requirements/REQ199.md) | Below 1280px the presenter top bar is laid out for whoever holds the screen — a phone used as a remote with the console docked in thumb reach, and two edge-aligned lines from 640px — at one control height per width | Live Session | P1 | done | internal |
 | [REQ200.md](requirements/REQ200.md) | The participant's ended screen offers home in the deck's language, linking to the product website's home in that language when the instance names one | Live Session | P2 | done | internal |
 | [REQ203.md](requirements/REQ203.md) | The query parameters the operator lists stay in the address bar across in-app navigation | Platform & Operations | P2 | done | BR150 |
+| [REQ204.md](requirements/REQ204.md) | A theme set in the serif face renders in Literata, bundled with the build | Rendering & Theming | P2 | pending | internal |
+| [REQ205.md](requirements/REQ205.md) | Controls on a slide stay in Figtree when the deck's theme is set in the serif face | Rendering & Theming | P2 | pending | internal |
 | [REQ206.md](requirements/REQ206.md) | The deck PDF export reads as a finished handout, not a data dump | Results & Export | P2 | pending | internal |
 | [REQ207.md](requirements/REQ207.md) | Decide whether a deck can be edited while it is live, and make every way into the editor follow that decision | Live Session | P2 | planned | internal |
 | [REQ208.md](requirements/REQ208.md) | Restarting an ended deck puts the presenter and every participant on the same slide | Live Session | P1 | done | internal |
@@ -260,8 +262,9 @@ Prose outside the markers is preserved.
 | [REQ250.md](requirements/REQ250.md) | The server binds to an explicit host that defaults to loopback | Platform & Operations | P2 | pending | internal |
 | [REQ251.md](requirements/REQ251.md) | The operator can close account sign-up with OMUL_SIGNUP_DISABLED, and existing accounts keep signing in | Accounts & Workspaces | P2 | done | BR156 |
 | [REQ252.md](requirements/REQ252.md) | The operator can close presentation creation without an account with OMUL_GUEST_CREATION_DISABLED, enforced on every server route that creates a deck | Access & Sharing | P2 | done | BR156 |
+| [REQ253.md](requirements/REQ253.md) | After an instance moves to a new omul release, an organizer sees what changed in it prominently on their next visit and can reopen it later | Platform & Operations | P2 | pending | BR159 |
 | [REQ254.md](requirements/REQ254.md) | A NixOS host runs omul through the flake's NixOS module services.omul, built from the flake's server package and proven by a VM test | Platform & Operations | P2 | done | internal |
 | [REQ257.md](requirements/REQ257.md) | An MCP server at /mcp lets a model client signed in through OAuth list templates, create, list, show and read the results of the account's presentations | Integrations | P1 | done | BR153, BR154 |
 
-_244 entries — one row per file in `requirements/`._
+_247 entries — one row per file in `requirements/`._
 <!-- index:end -->
