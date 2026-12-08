@@ -44,6 +44,8 @@ const ROUTES: ReadonlyArray<[Route, string]> = [
 	[{ page: "results", id: "deck-1" }, "/results/deck-1"],
 	[{ page: "participate", code: "1234" }, "/join/1234"],
 	[{ page: "adminFeedback" }, `${APP_BASE_PATH}/admin/feedback`],
+	[{ page: "oauthSignIn" }, `${APP_BASE_PATH}/oauth/sign-in`],
+	[{ page: "oauthConsent" }, `${APP_BASE_PATH}/oauth/consent`],
 ];
 
 describe("the join link stays at the host root", () => {

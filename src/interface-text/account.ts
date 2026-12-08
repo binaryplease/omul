@@ -130,6 +130,31 @@ export const en = {
 	copyKeyNow: "Copy your key now — it won't be shown again",
 	copy: "Copy",
 	copied: "Copied",
+
+	// The OAuth sign-in and consent pages an MCP client sends a browser to
+	// (REQ257, src/pages/OAuthPage.tsx). `{client}` is the name the client
+	// registered itself under, drawn as an element of its own.
+	oauthPageTitle: "Connect an app",
+	oauthSignInHeading: "Sign in to connect an app",
+	oauthSignInIntro:
+		"An app asked to use {brand} with your account. Sign in to see what it asks for and decide.",
+	oauthConsentHeading: "Allow {client} to use your account?",
+	oauthUnnamedClient: "An unnamed app",
+	oauthConsentIntro: "Signed in as {email}. If you allow it, {client} can:",
+	oauthCanListTemplates: "Read the template catalog",
+	oauthCanCreate: "Create presentations in your account",
+	oauthCanRead: "Read your presentations, the ones shared with you, and their results",
+	oauthCannot:
+		"It cannot edit, delete, share or present a presentation, and it does not see your password or your API keys.",
+	/** `{host}` is where the browser goes back to after the decision. */
+	oauthReturnsTo: "Either way you return to {host}.",
+	oauthAllow: "Allow",
+	oauthDeny: "Deny",
+	oauthClientUnknown:
+		"This sign-in request names an app this server does not know. Start again from the app.",
+	oauthRequestMissing:
+		"This page continues a sign-in an app started, and none is in progress. Start again from the app.",
+	oauthDecisionFailed: "Could not record your decision. Start again from the app.",
 };
 
 export const de: Partial<typeof en> = {
@@ -245,4 +270,26 @@ export const de: Partial<typeof en> = {
 	copyKeyNow: "Kopiere deinen Schlüssel jetzt — er wird nicht noch einmal angezeigt",
 	copy: "Kopieren",
 	copied: "Kopiert",
+
+	oauthPageTitle: "App verbinden",
+	oauthSignInHeading: "Anmelden, um eine App zu verbinden",
+	oauthSignInIntro:
+		"Eine App möchte {brand} mit deinem Konto nutzen. Melde dich an, um zu sehen, worum sie bittet, und zu entscheiden.",
+	oauthConsentHeading: "{client} dein Konto nutzen lassen?",
+	oauthUnnamedClient: "Eine App ohne Namen",
+	oauthConsentIntro: "Angemeldet als {email}. Wenn du zustimmst, kann {client}:",
+	oauthCanListTemplates: "den Vorlagenkatalog lesen",
+	oauthCanCreate: "Präsentationen in deinem Konto anlegen",
+	oauthCanRead: "deine Präsentationen, die mit dir geteilten und ihre Ergebnisse lesen",
+	oauthCannot:
+		"Sie kann keine Präsentation bearbeiten, löschen, teilen oder vorführen, und sie sieht weder dein Passwort noch deine API-Schlüssel.",
+	oauthReturnsTo: "In beiden Fällen geht es zurück zu {host}.",
+	oauthAllow: "Zulassen",
+	oauthDeny: "Ablehnen",
+	oauthClientUnknown:
+		"Diese Anmeldung nennt eine App, die dieser Server nicht kennt. Beginne noch einmal in der App.",
+	oauthRequestMissing:
+		"Diese Seite setzt eine Anmeldung fort, die eine App begonnen hat, und gerade läuft keine. Beginne noch einmal in der App.",
+	oauthDecisionFailed:
+		"Deine Entscheidung konnte nicht gespeichert werden. Beginne noch einmal in der App.",
 };

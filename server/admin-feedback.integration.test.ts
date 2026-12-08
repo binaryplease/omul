@@ -18,20 +18,21 @@
  * the file itself can be searched for an address after the read.
  */
 
-// Env must be set before importing ./accounts, ./admin-events and ./admins
-// (they read it at module load).
+// Env must be set before importing ./accounts and ./admin-events (they read it
+// at module load).
 process.env.DATABASE_PATH = ":memory:";
 process.env.OMUL_ADMIN_DB = ":memory:";
 process.env.NODE_ENV = "test";
 
-// This suite's administrator, named the way an operator names one (REQ164).
+// This suite's administrator is the test run's one administrator, whom the
+// preload names in OMUL_ADMIN_EMAILS (REQ164) before any suite can import
+// ./admins — see server/test-preload.ts for why no suite sets the variable.
 // `bun test` runs every file in one process, so whichever suite imports
-// ./admins and ./accounts first fixes the allowlist and the auth database for
-// all of them. This is the address server/ownership.integration.test.ts names
-// too, so the allowlist holds it in either order; the account itself is taken
-// over in beforeAll and deleted in afterAll, so neither suite finds the other's.
-const ADMIN_EMAIL = "admin@example.com";
-process.env.OMUL_ADMIN_EMAILS = ADMIN_EMAIL;
+// ./accounts first fixes the auth database for all of them, and
+// server/ownership.integration.test.ts signs up this address too: the account
+// is taken over in beforeAll and deleted in afterAll, so neither suite finds
+// the other's.
+import { TEST_ADMIN_EMAIL as ADMIN_EMAIL } from "./test-preload";
 
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

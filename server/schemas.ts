@@ -6424,6 +6424,9 @@ export const CreatePresentationSchema = z
 		}
 	});
 
+/** A create request once parsed, defaults filled — what the create logic reads. */
+export type CreatePresentationInput = z.infer<typeof CreatePresentationSchema>;
+
 /**
  * What `PATCH /api/presentations/:id` is allowed to change — the deck's
  * **authored** fields and nothing else.
@@ -8834,3 +8837,114 @@ export const InstanceAccessSchema = z.object({
 });
 
 export type InstanceAccess = z.infer<typeof InstanceAccessSchema>;
+
+// ── MCP tools (REQ257) ───────────────────────────────────────
+//
+// What each tool `/mcp` lists takes and returns. Every schema here is built
+// from the schema the HTTP route behind the tool already validates with, so a
+// tool cannot accept a field the route refuses or name one it does not return.
+//
+// The output schemas pick the identifying fields and pass every other one
+// through. `tools/list` carries every schema to the model on every connection,
+// and the full slide shape would be most of it; what a tool returns is still
+// the route's whole answer, which these schemas validate without restating.
+
+/** `list_templates` — the catalog filters of `GET /api/templates`. */
+export const McpListTemplatesInputSchema = DeckTemplateQuerySchema;
+
+/** `show_presentation` and `get_results` — which deck. */
+export const McpPresentationIdInputSchema = z.object({
+	presentationId: z.string().min(1),
+});
+
+/**
+ * `create_presentation` — the fields of `POST /api/presentations` that start a
+ * deck the account owns: a catalog template, or a title and slides. The tool
+ * parses what it was given through {@link CreatePresentationSchema} as well,
+ * so the route's refinement (a title and a slide, or a template) holds.
+ */
+export const McpCreatePresentationInputSchema =
+	CreatePresentationSchema.innerType().pick({
+		templateId: true,
+		title: true,
+		slides: true,
+		language: true,
+	});
+
+/** `generate_deck` — the body of `POST /api/deck-generation`. */
+export const McpGenerateDeckInputSchema = GenerateDeckSchema;
+
+/** One slide in a tool's answer: its identity, every other field passed through. */
+export const McpSlideOutputSchema = SlideSchema.pick({
+	id: true,
+	type: true,
+	question: true,
+}).passthrough();
+
+/** One catalog entry in `list_templates`' answer. */
+export const McpTemplateOutputSchema = DeckTemplateSchema.pick({
+	id: true,
+	title: true,
+	description: true,
+	category: true,
+	tags: true,
+})
+	.extend({ slides: z.array(McpSlideOutputSchema).default([]) })
+	.passthrough();
+
+/** One deck in a tool's answer, as the route projects it for the account. */
+export const McpPresentationOutputSchema = PresentationSchema.pick({
+	id: true,
+	code: true,
+	title: true,
+	status: true,
+	language: true,
+	mode: true,
+})
+	.extend({ slides: z.array(McpSlideOutputSchema).default([]) })
+	.passthrough();
+
+export const McpListTemplatesOutputSchema = z.object({
+	templates: z.array(McpTemplateOutputSchema).default([]),
+});
+
+export const McpPresentationListOutputSchema = z.object({
+	presentations: z.array(McpPresentationOutputSchema).default([]),
+});
+
+/**
+ * `create_presentation` and `generate_deck`. The account owns the deck, so no
+ * edit token is minted: `creatorToken` is always `null` (REQ257).
+ */
+export const McpCreatedPresentationOutputSchema = z.object({
+	presentation: McpPresentationOutputSchema.extend({
+		creatorToken: z.null().default(null),
+	}),
+});
+
+/** `show_presentation` — `GET /api/presentations/:id` for the account. */
+export const McpShownPresentationOutputSchema = z.object({
+	presentation: McpPresentationOutputSchema.extend({
+		participantCount: z.number().default(0),
+		serverNow: z.string().default(""),
+		accessLevel: DeckAccessLevelEnum.nullable().default(null),
+		commentAccess: DeckAccessLevelEnum.nullable().default(null),
+	}),
+});
+
+/**
+ * One slide's entry in `get_results`' answer. `withheld` is the marker the
+ * deck's reveal mode sets for a reader who may not see the tally yet
+ * (REQ015–REQ017); every other field is the route's own.
+ */
+export const McpSlideResultOutputSchema = z
+	.object({
+		slideId: z.string(),
+		question: z.string().default(""),
+		withheld: z.boolean().default(false),
+	})
+	.passthrough();
+
+export const McpResultsOutputSchema = z.object({
+	results: z.array(McpSlideResultOutputSchema).default([]),
+});

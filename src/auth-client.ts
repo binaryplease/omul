@@ -5,12 +5,20 @@
 // talks to the current origin, which is the app's own host in prod and the Vite
 // dev server (proxied to Elysia) in dev. The apiKey client plugin adds the
 // `authClient.apiKey.*` methods used by the API-key manager.
+//
+// The OAuth provider client plugin (REQ257) carries the signed authorization
+// request an MCP client's sign-in started with: on the sign-in and consent
+// pages (src/pages/OAuthPage.tsx) the page's query holds it, and the plugin
+// adds it to every POST as `oauth_query`, so signing in or approving continues
+// that request. On any other page the query holds no signed request and the
+// plugin adds nothing.
 
 import { apiKeyClient } from "@better-auth/api-key/client";
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { createAuthClient } from "better-auth/react";
 
 export const authClient = createAuthClient({
-	plugins: [apiKeyClient()],
+	plugins: [apiKeyClient(), oauthProviderClient()],
 });
 
 // Re-export the handful of methods the UI uses, so components import from one

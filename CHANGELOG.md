@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- omul now serves an MCP server at `/mcp`, so an MCP client such as Claude Desktop, Claude Code or an IDE assistant can work with an account's presentations after the person signs in in the browser. The client needs only the address `https://<host>/mcp`: no API key, no edit token and no command-line client.
+  - The server offers six tools: `list_templates`, `create_presentation`, `list_my_presentations`, `show_presentation`, `get_results`, and `generate_deck`. `generate_deck` is listed only while the instance can draft decks from a prompt. Each tool follows the same rules as the HTTP route it corresponds to, for the account that signed in.
+  - A presentation created through a tool belongs to that account, and no edit token is created for it.
+  - No tool edits, deletes or shares a presentation, controls a live session, answers as a participant or reaches the admin surface.
+  - Signing in uses OAuth: the client registers itself, the person signs in at `/app/oauth/sign-in` and approves the client at `/app/oauth/consent`, and the client receives a token for `/mcp`. Both pages are available in English and German. The client finds the sign-in through `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`.
+  - An instance behind a reverse proxy that forwards only selected paths has to forward `/mcp` and those three `/.well-known/` paths, each including the paths below it, before an MCP client can connect. The app answers no other path under `/.well-known/`.
+  - In development, the Vite server on port 5173 forwards these paths to the server, so a client can use `http://localhost:5173/mcp`.
+
+### Security
+
+- The access token an MCP client receives works only at `/mcp`. Every `/api/*` route refuses it, the admin routes included, and `/api/auth/oauth2/userinfo` answers `404`. In the other direction, `/mcp` refuses an API key, an edit token and a cookie session.
+
 ## [1.5.0] - 2026-11-25
 
 ### Added

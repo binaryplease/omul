@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
 	findUserByEmail,
 	findUserById,
-	isApiKeyRequest,
+	isAccountCredentialRequest,
 	resolveUserId,
 } from "../accounts";
 import {
@@ -13,6 +13,7 @@ import {
 	guardJoin,
 	guardReaction,
 	guardSubmission,
+	type GuardContext,
 } from "../rate-limit";
 import {
 	buildDeckDocument,
@@ -35,6 +36,7 @@ import {
 	canReadDeckComments,
 	canWriteDeckComments,
 	ChatMessageSchema,
+	type CreatePresentationInput,
 	CreatePresentationSchema,
 	type DeckCollaborator,
 	type DeckCollaboratorEntry,
@@ -219,9 +221,9 @@ export function sanitize(
  */
 async function canEditDeck(
 	pres: Record<string, unknown>,
-	request: Request,
+	headers: Headers,
 ): Promise<boolean> {
-	const access = await resolveDeckAccess(pres, request.headers, false);
+	const access = await resolveDeckAccess(pres, headers, false);
 	return canReadDeckAuthoring(access.level);
 }
 
@@ -389,11 +391,11 @@ async function guardParticipantSignIn(
  */
 async function resultsCallerFor(
 	pres: Record<string, unknown>,
-	request: Request,
+	headers: Headers,
 	{ includeFilteredAnswers = false }: { includeFilteredAnswers?: boolean } = {},
 ): Promise<ResultsCaller | Response> {
-	const canEdit = await canEditDeck(pres, request);
-	const link = authorizeResultsLink(pres, request.headers);
+	const canEdit = await canEditDeck(pres, headers);
+	const link = authorizeResultsLink(pres, headers);
 	if (link.presented && !link.valid && !canEdit) {
 		return jsonError(401, "This results link is no longer valid");
 	}
@@ -595,6 +597,246 @@ function readSlideComment(
 	});
 }
 
+// ── Route logic shared with the MCP tools (REQ257) ──────────
+//
+// The routes below whose logic an MCP tool also runs keep that logic here, as
+// functions over a {@link RouteCaller} rather than over an Elysia context. The
+// route and the tool then call the same function, so a tool applies the route's
+// rules to its account and returns what the route returns to that account —
+// never a second reading of either.
+
+/**
+ * Who a route's logic runs for. `headers` is where the caller's credentials are
+ * read from: the request's own for a route, `headersActingAs(userId)` for an
+ * MCP tool. `client` is what the abuse limits key the caller by (REQ145) — the
+ * HTTP request that arrived, in both cases.
+ */
+export interface RouteCaller {
+	headers: Headers;
+	client: GuardContext;
+}
+
+/** A route's answer: a status and a JSON body, or a finished `Response`. */
+export type RouteOutcome = { status: number; body: unknown } | Response;
+
+/** Hand a {@link RouteOutcome} to Elysia. */
+function answer(
+	set: { status?: number | string },
+	outcome: RouteOutcome,
+): unknown {
+	if (outcome instanceof Response) return outcome;
+	set.status = outcome.status;
+	return outcome.body;
+}
+
+/**
+ * Create a presentation for `caller` — the logic of `POST /api/presentations`.
+ *
+ * The owner is recorded when the caller resolves to an account. An API-key
+ * create and an MCP tool's create are already owner-editable through that
+ * account, so neither is minted an edit token (`creatorToken: null`, REQ257);
+ * anonymous and cookie-session creates still get one.
+ */
+export async function createPresentationAs(
+	body: CreatePresentationInput,
+	caller: RouteCaller,
+): Promise<RouteOutcome> {
+	// REQ252 — while the operator closed creating without an account, the
+	// caller is resolved first and a caller with none is refused here,
+	// before the budget below is spent: a refusal they cannot act on must
+	// not drain the budget a signed-in caller from the same address needs.
+	// With the switch off the order is the one REQ145 set, unchanged.
+	const signedInOnly = guestCreationDisabled();
+	const resolvedFirst = signedInOnly
+		? await resolveUserId(caller.headers)
+		: null;
+	if (signedInOnly && !resolvedFirst) {
+		return { status: 401, body: { error: GUEST_CREATION_CLOSED_MESSAGE } };
+	}
+	// Rate-limited before anything is written: this is the disk-fill path
+	// (REQ145). A create that names a template spends the same budget — it
+	// writes the same deck, and the slides being free to the caller is
+	// exactly why it must not be cheaper.
+	const overLimit = guardCreate(caller.client);
+	if (overLimit) return overLimit;
+	// REQ005/REQ006 — a create that names a catalog entry takes its slides
+	// from there instead of from the body, as **copies**: `copyTemplateSlides`
+	// re-identifies every one of them, and nothing about the new deck records
+	// where they came from, so it is detached from the template from the
+	// moment it exists. An id nothing is filed under is refused rather than
+	// quietly producing an empty deck.
+	const requestedTemplateId = body.templateId.trim();
+	const template = requestedTemplateId
+		? findDeckTemplate(requestedTemplateId)
+		: null;
+	if (requestedTemplateId && !template) {
+		return { status: 400, body: { error: "No such template" } };
+	}
+	const userId = signedInOnly
+		? resolvedFirst
+		: await resolveUserId(caller.headers);
+	const ownedByAccount =
+		isAccountCredentialRequest(caller.headers) && Boolean(userId);
+	// REQ128/REQ129 — a create that names a workspace makes a deck the
+	// *workspace* owns, and the claim that the caller may do that is checked
+	// here, before anything is written. A workspace they are not in and one
+	// that does not exist answer the same `403`, deliberately: the difference
+	// is exactly the existence oracle the sharing endpoint next door is rate
+	// limited to blunt, and here there is nothing to gain by admitting it.
+	const requestedWorkspaceId = body.workspaceId.trim();
+	if (requestedWorkspaceId) {
+		const role = userId
+			? await workspaceRoleFor(requestedWorkspaceId, userId)
+			: null;
+		if (!canCreateWorkspaceDecks(role)) {
+			return {
+				status: userId ? 403 : 401,
+				body: {
+					error: userId
+						? "You cannot create decks in that workspace"
+						: "Sign in to create a deck in a workspace",
+				},
+			};
+		}
+	}
+	// REQ004 — a create that names one of the workspace's *own* published
+	// templates. Looked up **after** the role check above and never before it,
+	// which is the whole of what keeps this from being an oracle: a caller who
+	// is not in the workspace has already been refused, so nothing here can
+	// report whether an entry exists. Scoped to the named workspace too, so an
+	// id learned from another one is simply not found. The body schema is what
+	// guarantees a workspace was named at all.
+	const requestedWorkspaceTemplateId = body.workspaceTemplateId.trim();
+	const workspaceTemplate = requestedWorkspaceTemplateId
+		? await getWorkspaceTemplate(
+				requestedWorkspaceId,
+				requestedWorkspaceTemplateId,
+			)
+		: null;
+	if (requestedWorkspaceTemplateId && !workspaceTemplate) {
+		return {
+			status: 400,
+			body: { error: "No such template in this workspace" },
+		};
+	}
+	// Either template is the same thing from here on: the slides are copied
+	// under fresh ids and the title is inherited when the request states none.
+	// One code path, so "detached from its source" cannot come to mean two
+	// different things. A create that names neither carries both itself — the
+	// body schema's refinement is what guarantees that.
+	const source = template ?? workspaceTemplate;
+	const slides = source ? copyTemplateSlides(source) : body.slides;
+	const title = body.title.trim() || (source?.title ?? "");
+	const presentation = await createPresentation(
+		title,
+		slides,
+		{
+			language: body.language,
+			mode: body.mode,
+			allowRepeatPasses: body.allowRepeatPasses,
+			resultsVisibility: body.resultsVisibility,
+			qaEnabled: body.qaEnabled,
+			qaVisibility: body.qaVisibility,
+			reactionsEnabled: body.reactionsEnabled,
+			chatEnabled: body.chatEnabled,
+			requireParticipantName: body.requireParticipantName,
+			requireParticipantSignIn: body.requireParticipantSignIn,
+			profanityFilterEnabled: body.profanityFilterEnabled,
+			profanityFilterLanguage: body.profanityFilterLanguage,
+			// `null` is "no theme named" — the workspace's default applies, else
+			// the house theme (REQ086).
+			theme: body.theme ?? undefined,
+			themeBrand: body.themeBrand,
+			themeLogoUrl: body.themeLogoUrl,
+			themeLogoAlt: body.themeLogoAlt,
+		},
+		{
+			creatorId: userId,
+			mintToken: !ownedByAccount,
+			workspaceId: requestedWorkspaceId || null,
+		},
+	);
+	return {
+		status: 201,
+		body: sanitize(presentation, { includeToken: true, canEdit: true }),
+	};
+}
+
+/**
+ * The decks `userId` owns, newest first, as their author reads them — the
+ * logic of `GET /api/presentations/mine` once the caller has an account.
+ */
+export async function readOwnPresentations(
+	userId: string,
+): Promise<Record<string, unknown>[]> {
+	const results = await listPresentations(userId);
+	// The caller owns every deck in this list, so it is their own authoring
+	// that comes back — solutions included.
+	return results.map((pres) => sanitize(pres, { canEdit: true }));
+}
+
+/** One presentation as `caller` reads it — `GET /api/presentations/:id`. */
+export async function readPresentationAs(
+	id: string,
+	caller: Pick<RouteCaller, "headers">,
+): Promise<RouteOutcome> {
+	const pres = await getPresentation(id);
+	if (!pres) return { status: 404, body: { error: "Not found" } };
+	// The editor and the presenter reach a deck through this route and need
+	// the solutions they authored; anyone else gets the audience's view of
+	// a quiz slide (REQ056). Resolved once: `accessLevel` below is the same
+	// resolution, so what the response *carries* and what it *says the
+	// caller may do* cannot disagree.
+	const access = await resolveDeckAccess(pres, caller.headers, false);
+	// The *account* standing, resolved separately because it answers a
+	// different question than `accessLevel`: the comment routes refuse the
+	// edit token (a comment has an author, a forwardable token has nobody
+	// behind it — REQ074), so a client gating its comment surfaces on
+	// `accessLevel` would fire reads the server is guaranteed to 401.
+	const accountAccess = await resolveDeckAccountAccess(pres, caller.headers);
+	return {
+		status: 200,
+		body: {
+			...sanitize(pres, { canEdit: canReadDeckAuthoring(access.level) }),
+			participantCount: getParticipantCount(pres.id as string),
+			serverNow: new Date().toISOString(),
+			// The caller's own standing (REQ075), so a surface can disable what
+			// this caller may not do and say why instead of letting
+			// them find out from a 403. `null` for a caller with no standing at
+			// all, emitted rather than omitted. It is not a
+			// credential and grants nothing: the routes re-resolve it per request.
+			accessLevel: access.level,
+			// What the caller's account may do (REQ074) — what the comment
+			// threads are gated on. `null` for the edit-token holder with no
+			// account, emitted rather than omitted. A report on the
+			// same terms as `accessLevel`.
+			commentAccess: accountAccess.level,
+		},
+	};
+}
+
+/** Every slide's results as `caller` reads them — `GET …/:id/results`. */
+export async function readResultsAs(
+	id: string,
+	caller: Pick<RouteCaller, "headers">,
+	{ includeFilteredAnswers = false }: { includeFilteredAnswers?: boolean } = {},
+): Promise<RouteOutcome> {
+	const pres = await getPresentation(id);
+	if (!pres) return { status: 404, body: { error: "Not found" } };
+	const resultsCaller = await resultsCallerFor(pres, caller.headers, {
+		includeFilteredAnswers,
+	});
+	if (resultsCaller instanceof Response) return resultsCaller;
+	// No `wholeStandings`: this read feeds the shared results page, which
+	// an organizer can project during a live quiz (REQ214), so a
+	// leaderboard here is the room's board for every caller, an editor
+	// included (REQ233). The editor's whole standings stay on the
+	// breakdown, the exports and the preview.
+	const results = await getAllResults(id, resultsCaller);
+	if (!results) return { status: 404, body: { error: "Not found" } };
+	return { status: 200, body: results };
+}
+
 // ── Routes ──────────────────────────────────────────────────
 
 export const presentationRoutes = new Elysia({ prefix: "/api" })
@@ -632,126 +874,14 @@ export const presentationRoutes = new Elysia({ prefix: "/api" })
 	// ── Create presentation ────────────────────────────────
 	.post(
 		"/presentations",
-		async ({ body, request, server, set }) => {
-			// REQ252 — while the operator closed creating without an account, the
-			// caller is resolved first and a caller with none is refused here,
-			// before the budget below is spent: a refusal they cannot act on must
-			// not drain the budget a signed-in caller from the same address needs.
-			// With the switch off the order is the one REQ145 set, unchanged.
-			const signedInOnly = guestCreationDisabled();
-			const resolvedFirst = signedInOnly
-				? await resolveUserId(request.headers)
-				: null;
-			if (signedInOnly && !resolvedFirst) {
-				set.status = 401;
-				return { error: GUEST_CREATION_CLOSED_MESSAGE };
-			}
-			// Rate-limited before anything is written: this is the disk-fill path
-			// (REQ145). A create that names a template spends the same budget — it
-			// writes the same deck, and the slides being free to the caller is
-			// exactly why it must not be cheaper.
-			const overLimit = guardCreate({ request, server });
-			if (overLimit) return overLimit;
-			// REQ005/REQ006 — a create that names a catalog entry takes its slides
-			// from there instead of from the body, as **copies**: `copyTemplateSlides`
-			// re-identifies every one of them, and nothing about the new deck records
-			// where they came from, so it is detached from the template from the
-			// moment it exists. An id nothing is filed under is refused rather than
-			// quietly producing an empty deck.
-			const requestedTemplateId = body.templateId.trim();
-			const template = requestedTemplateId
-				? findDeckTemplate(requestedTemplateId)
-				: null;
-			if (requestedTemplateId && !template) {
-				set.status = 400;
-				return { error: "No such template" };
-			}
-			// Record the owner when the create is authenticated (cookie session or
-			// personal API key). An API-key create is already owner-editable via that
-			// key, so it is NOT minted a redundant edit token; anonymous and
-			// cookie-session creates still get one.
-			const userId = signedInOnly
-				? resolvedFirst
-				: await resolveUserId(request.headers);
-			const viaApiKey = isApiKeyRequest(request.headers) && Boolean(userId);
-			// REQ128/REQ129 — a create that names a workspace makes a deck the
-			// *workspace* owns, and the claim that the caller may do that is checked
-			// here, before anything is written. A workspace they are not in and one
-			// that does not exist answer the same `403`, deliberately: the difference
-			// is exactly the existence oracle the sharing endpoint next door is rate
-			// limited to blunt, and here there is nothing to gain by admitting it.
-			const requestedWorkspaceId = body.workspaceId.trim();
-			if (requestedWorkspaceId) {
-				const role = userId
-					? await workspaceRoleFor(requestedWorkspaceId, userId)
-					: null;
-				if (!canCreateWorkspaceDecks(role)) {
-					set.status = userId ? 403 : 401;
-					return {
-						error: userId
-							? "You cannot create decks in that workspace"
-							: "Sign in to create a deck in a workspace",
-					};
-				}
-			}
-			// REQ004 — a create that names one of the workspace's *own* published
-			// templates. Looked up **after** the role check above and never before it,
-			// which is the whole of what keeps this from being an oracle: a caller who
-			// is not in the workspace has already been refused, so nothing here can
-			// report whether an entry exists. Scoped to the named workspace too, so an
-			// id learned from another one is simply not found. The body schema is what
-			// guarantees a workspace was named at all.
-			const requestedWorkspaceTemplateId = body.workspaceTemplateId.trim();
-			const workspaceTemplate = requestedWorkspaceTemplateId
-				? await getWorkspaceTemplate(
-						requestedWorkspaceId,
-						requestedWorkspaceTemplateId,
-					)
-				: null;
-			if (requestedWorkspaceTemplateId && !workspaceTemplate) {
-				set.status = 400;
-				return { error: "No such template in this workspace" };
-			}
-			// Either template is the same thing from here on: the slides are copied
-			// under fresh ids and the title is inherited when the request states none.
-			// One code path, so "detached from its source" cannot come to mean two
-			// different things. A create that names neither carries both itself — the
-			// body schema's refinement is what guarantees that.
-			const source = template ?? workspaceTemplate;
-			const slides = source ? copyTemplateSlides(source) : body.slides;
-			const title = body.title.trim() || (source?.title ?? "");
-			const presentation = await createPresentation(
-				title,
-				slides,
-				{
-					language: body.language,
-					mode: body.mode,
-					allowRepeatPasses: body.allowRepeatPasses,
-					resultsVisibility: body.resultsVisibility,
-					qaEnabled: body.qaEnabled,
-					qaVisibility: body.qaVisibility,
-					reactionsEnabled: body.reactionsEnabled,
-					chatEnabled: body.chatEnabled,
-					requireParticipantName: body.requireParticipantName,
-					requireParticipantSignIn: body.requireParticipantSignIn,
-					profanityFilterEnabled: body.profanityFilterEnabled,
-					profanityFilterLanguage: body.profanityFilterLanguage,
-					// `null` is "no theme named" — the workspace's default applies, else
-					// the house theme (REQ086).
-					theme: body.theme ?? undefined,
-					themeBrand: body.themeBrand,
-					themeLogoUrl: body.themeLogoUrl,
-					themeLogoAlt: body.themeLogoAlt,
-				},
-				{
-					creatorId: userId,
-					mintToken: !viaApiKey,
-					workspaceId: requestedWorkspaceId || null,
-				},
-			);
-			set.status = 201;
-			return sanitize(presentation, { includeToken: true, canEdit: true });
-		},
+		async ({ body, request, server, set }) =>
+			answer(
+				set,
+				await createPresentationAs(body, {
+					headers: request.headers,
+					client: { request, server },
+				}),
+			),
 		{
 			body: CreatePresentationSchema,
 			detail: {
@@ -773,10 +903,7 @@ export const presentationRoutes = new Elysia({ prefix: "/api" })
 				set.status = 401;
 				return { error: "Sign in to list your presentations" };
 			}
-			const results = await listPresentations(userId);
-			// The caller owns every deck in this list, so it is their own authoring
-			// that comes back — solutions included.
-			return results.map((p) => sanitize(p, { canEdit: true }));
+			return readOwnPresentations(userId);
 		},
 		{
 			detail: {
@@ -825,44 +952,11 @@ export const presentationRoutes = new Elysia({ prefix: "/api" })
 	// ── Get presentation by ID ─────────────────────────────
 	.get(
 		"/presentations/:id",
-		async ({ params, request, set }) => {
-			const pres = await getPresentation(params.id);
-			if (!pres) {
-				set.status = 404;
-				return { error: "Not found" };
-			}
-			// The editor and the presenter reach a deck through this route and need
-			// the solutions they authored; anyone else gets the audience's view of
-			// a quiz slide (REQ056). Resolved once: `accessLevel` below is the same
-			// resolution, so what the response *carries* and what it *says the
-			// caller may do* cannot disagree.
-			const access = await resolveDeckAccess(pres, request.headers, false);
-			// The *account* standing, resolved separately because it answers a
-			// different question than `accessLevel`: the comment routes refuse the
-			// edit token (a comment has an author, a forwardable token has nobody
-			// behind it — REQ074), so a client gating its comment surfaces on
-			// `accessLevel` would fire reads the server is guaranteed to 401.
-			const accountAccess = await resolveDeckAccountAccess(
-				pres,
-				request.headers,
-			);
-			return {
-				...sanitize(pres, { canEdit: canReadDeckAuthoring(access.level) }),
-				participantCount: getParticipantCount(pres.id as string),
-				serverNow: new Date().toISOString(),
-				// The caller's own standing (REQ075), so a surface can disable what
-				// this caller may not do and say why instead of letting
-				// them find out from a 403. `null` for a caller with no standing at
-				// all, emitted rather than omitted. It is not a
-				// credential and grants nothing: the routes re-resolve it per request.
-				accessLevel: access.level,
-				// What the caller's account may do (REQ074) — what the comment
-				// threads are gated on. `null` for the edit-token holder with no
-				// account, emitted rather than omitted. A report on the
-				// same terms as `accessLevel`.
-				commentAccess: accountAccess.level,
-			};
-		},
+		async ({ params, request, set }) =>
+			answer(
+				set,
+				await readPresentationAs(params.id, { headers: request.headers }),
+			),
 		{
 			detail: {
 				tags: ["Presentations"],
@@ -2099,7 +2193,7 @@ export const presentationRoutes = new Elysia({ prefix: "/api" })
 				set.status = 404;
 				return { error: "Not found" };
 			}
-			const caller = await resultsCallerFor(pres, request, {
+			const caller = await resultsCallerFor(pres, request.headers, {
 				includeFilteredAnswers: query.filtered === "include",
 			});
 			if (caller instanceof Response) return caller;
@@ -2137,7 +2231,7 @@ export const presentationRoutes = new Elysia({ prefix: "/api" })
 				set.status = 404;
 				return { error: "Not found" };
 			}
-			const caller = await resultsCallerFor(pres, request);
+			const caller = await resultsCallerFor(pres, request.headers);
 			if (caller instanceof Response) return caller;
 			// A segmented board is an editor's whole standings (REQ233). The shared
 			// results page draws this breakdown too, and that page can be on the
@@ -2209,28 +2303,15 @@ export const presentationRoutes = new Elysia({ prefix: "/api" })
 	// ── Get all results ────────────────────────────────────
 	.get(
 		"/presentations/:id/results",
-		async ({ params, query, request, set }) => {
-			const pres = await getPresentation(params.id);
-			if (!pres) {
-				set.status = 404;
-				return { error: "Not found" };
-			}
-			const caller = await resultsCallerFor(pres, request, {
-				includeFilteredAnswers: query.filtered === "include",
-			});
-			if (caller instanceof Response) return caller;
-			// No `wholeStandings`: this read feeds the shared results page, which
-			// an organizer can project during a live quiz (REQ214), so a
-			// leaderboard here is the room's board for every caller, an editor
-			// included (REQ233). The editor's whole standings stay on the
-			// breakdown, the exports and the preview.
-			const results = await getAllResults(params.id, caller);
-			if (!results) {
-				set.status = 404;
-				return { error: "Not found" };
-			}
-			return results;
-		},
+		async ({ params, query, request, set }) =>
+			answer(
+				set,
+				await readResultsAs(
+					params.id,
+					{ headers: request.headers },
+					{ includeFilteredAnswers: query.filtered === "include" },
+				),
+			),
 		{
 			query: ResultsQuerySchema,
 			detail: {
