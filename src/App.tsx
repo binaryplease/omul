@@ -12,6 +12,7 @@ import { CreatePage } from "./pages/CreatePage";
 import { GeneratePage } from "./pages/GeneratePage";
 import { HomePage } from "./pages/HomePage";
 import { JoinPage } from "./pages/JoinPage";
+import { OAuthPage } from "./pages/OAuthPage";
 import { ParticipantPage } from "./pages/ParticipantPage";
 import { PresenterPage } from "./pages/PresenterPage";
 import { PreviewPage } from "./pages/PreviewPage";
@@ -127,6 +128,10 @@ export default function App() {
 				return <ParticipantPage code={route.code} go={go} />;
 			case "adminFeedback":
 				return <AdminFeedbackPage go={go} />;
+			case "oauthSignIn":
+				return <OAuthPage step="signIn" />;
+			case "oauthConsent":
+				return <OAuthPage step="consent" />;
 		}
 	})();
 

@@ -261,6 +261,7 @@ Prose outside the markers is preserved.
 | [REQ251.md](requirements/REQ251.md) | The operator can close account sign-up with OMUL_SIGNUP_DISABLED, and existing accounts keep signing in | Accounts & Workspaces | P2 | done | BR156 |
 | [REQ252.md](requirements/REQ252.md) | The operator can close presentation creation without an account with OMUL_GUEST_CREATION_DISABLED, enforced on every server route that creates a deck | Access & Sharing | P2 | done | BR156 |
 | [REQ254.md](requirements/REQ254.md) | A NixOS host runs omul through the flake's NixOS module services.omul, built from the flake's server package and proven by a VM test | Platform & Operations | P2 | done | internal |
+| [REQ257.md](requirements/REQ257.md) | An MCP server at /mcp lets a model client signed in through OAuth list templates, create, list, show and read the results of the account's presentations | Integrations | P1 | done | BR153, BR154 |
 
-_243 entries — one row per file in `requirements/`._
+_244 entries — one row per file in `requirements/`._
 <!-- index:end -->

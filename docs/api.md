@@ -77,7 +77,11 @@ visitor. The two switches are independent. The variable is in
 
 - `resolveUserId(headers)` resolves the account behind a request from a cookie
   session **or** an `x-api-key` (with a defensive Bearer→x-api-key fallback);
-  `isApiKeyRequest(headers)` reports the credential shape.
+  `isApiKeyRequest(headers)` reports the credential shape. It also resolves a
+  header set built in-process by `headersActingAs(userId)`, which is how an MCP
+  tool runs a route's logic for its account (REQ257). It never resolves an OAuth
+  access token: that credential is accepted at `/mcp` alone (see **The MCP
+  server at `/mcp`** below).
 - Transactional email is Brevo v3 HTTP (`server/email.ts`), bodies authored as
   React Email components (`server/emails/`). Sending is gated by `SEND_EMAILS ===
   "true"` **and** `BREVO_API_KEY` + `BREVO_SENDER_EMAIL`; otherwise it **logs**
@@ -89,6 +93,8 @@ visitor. The two switches are independent. The variable is in
 `crypto.randomUUID()`, stores only its SHA-256 hash, and returns the plaintext
 token **once** as `creatorToken`. An **API-key** create is already owner-editable
 via the key, so it is **not** minted a redundant token (`creatorToken: null`).
+A create through an MCP tool (REQ257) is owned by the account behind the access
+token and is minted no token either.
 The frontend keeps tokens in `localStorage` under `omul-tokens`
 (`Record<presentationId, token>`, `src/api.ts`). The token is sent as
 `Authorization: Bearer <token>` (legacy) or the dedicated `X-Omul-Edit-Token`
@@ -160,7 +166,11 @@ omul** below).
 | GET | `/api/feedback/config` | — | Which feedback about omul this deployment collects: `{ enabled, promptPercent, promptCooldownDays }` — `enabled` true only when the operator set `OMUL_FEEDBACK_ENABLED=true` (REQ185), `promptPercent` `null` while `OMUL_FEEDBACK_PROMPT_PERCENT` is unset (REQ186) — see **Feedback about omul** below |
 | POST | `/api/feedback` | optional session | Send feedback about omul to this instance's operator: JSON `{ rating?, comment?, surface, language, contactMe? }` (REQ185). `404` for any request while the channel is off, `415` for any content type but `application/json` |
 | POST | `/api/feedback/participant` | — | Answer the prompt after a session: JSON `{ rating?, comment?, language }` (REQ186), stored with no account, participant or deck. `404` for any request while the prompt is off, `415` for any content type but `application/json` |
-| ANY | `/api/auth/*` | — | Better Auth (sign-up/in/out, session, reset, verify, change-email, delete-user, API keys) |
+| ANY | `/api/auth/*` | — | Better Auth (sign-up/in/out, session, reset, verify, change-email, delete-user, API keys, and the OAuth authorization server behind `/mcp`: `oauth2/register`, `oauth2/authorize`, `oauth2/consent`, `oauth2/token`, `jwks`) |
+| POST | `/mcp` | ✅ OAuth access token for `/mcp` | The MCP server, Streamable HTTP, stateless (REQ257). `401` with `WWW-Authenticate: Bearer resource_metadata="…"` without a valid token; an API key, an edit token or a cookie session is refused. `GET`/`DELETE` answer `405` with a valid token — see **The MCP server at `/mcp`** below |
+| GET | `/.well-known/oauth-protected-resource[/mcp]` | — | RFC 9728 metadata for `/mcp` (REQ257) |
+| GET | `/.well-known/oauth-authorization-server[/api/auth]` | — | RFC 8414 metadata for the issuer `<origin>/api/auth` (REQ257) |
+| GET | `/.well-known/openid-configuration[/api/auth]` | — | OpenID Connect discovery for the same issuer (REQ257) |
 | GET | `/api/templates` | — | The prebuilt-deck catalog, filtered by `?category=` and `?search=` (REQ005) — see **Deck templates** below |
 | GET | `/api/templates/:id` | — | One catalog entry by its id (REQ005) |
 | GET | `/api/deck-generation` | — | Whether this deployment can draft a deck from a prompt, and on what terms (REQ007) — see **Generating a deck from a prompt** below |
@@ -396,6 +406,120 @@ or its refusals belongs in both places. Two of its paragraphs are the ones to
 keep exact: an agent is never told to put a personal API key on a command line,
 and a deck's edit token is described as returned once, with no way to fetch it
 again.
+
+## The MCP server at `/mcp` (REQ257)
+
+An MCP client (Claude Desktop, Claude Code, an IDE assistant) connects to
+`https://<host>/mcp` and signs in with an omul account in the browser. It needs
+no API key, no edit token and no command-line client.
+
+**Transport.** Streamable HTTP at the root path `/mcp`, in the same process as
+the HTTP API (`server/routes/mcp.ts`). The endpoint is stateless: every
+`POST /mcp` carries one JSON-RPC message and builds a fresh MCP server for the
+account behind its token. `GET /mcp` and `DELETE /mcp` answer `405` once the
+token is valid, because there is no stream to open and no session to end.
+
+**Tools** (`server/mcp-tools.ts`). Each tool runs the logic of the HTTP route
+its REQ180 verb calls, through the function that route itself calls, for the
+account behind the token. The input and output of every tool are Zod schemas in
+`server/schemas.ts` (`Mcp*Schema`), built from the schemas of those routes.
+
+| Tool | Runs the logic of | Returns |
+|---|---|---|
+| `list_templates` | `GET /api/templates` (`category`, `search`) | `{ templates }` |
+| `create_presentation` | `POST /api/presentations` (`templateId`, or `title` and `slides`; `language`) | `{ presentation }` with `creatorToken: null` |
+| `list_my_presentations` | `GET /api/presentations/mine` | `{ presentations }` |
+| `show_presentation` | `GET /api/presentations/:id` (`presentationId`) | `{ presentation }`, with `accessLevel` and `commentAccess` |
+| `get_results` | `GET /api/presentations/:id/results` (`presentationId`) | `{ results }`, each slide with the `withheld` marker its reveal mode sets |
+| `generate_deck` | `POST /api/deck-generation` (`prompt`, `language`) | `{ presentation }` with `creatorToken: null` |
+
+`tools/list` names `generate_deck` only while the deployment can generate
+(`GET /api/deck-generation` reports `available: true`); otherwise it lists the
+other five. A tool refusal is an MCP tool error whose text is the route's own
+`error`, plus the wait a rate limit names. A create through a tool spends the
+budget of the route it runs (REQ145), keyed by the address the `/mcp` request
+came from. No tool exists for editing, deleting, sharing, workspace moves,
+comments, claiming, the admin surface, the participant routes or live control.
+
+**How a tool acts for the account.** The `/mcp` handler verifies the token and
+hands the tool the account id. The tool calls the route's function with
+`headersActingAs(userId)` (`server/accounts.ts`). That is an empty header set
+built in this process, which `resolveUserId` resolves to the account. No header
+set that arrives over the wire is ever bound, and the set carries no
+`Authorization` value. So the route reads no edit token, no results token and
+no API key, and the cookie-only admin gate (`resolveSessionAccount`) reads
+nothing from it. A create through a tool is treated as an API-key create is:
+`isAccountCredentialRequest` holds, the account is recorded as owner and no edit
+token is minted.
+
+### Signing in
+
+The authorization server is Better Auth's `oauthProvider` plugin
+(`@better-auth/oauth-provider`, the `1.6` line of `better-auth`), mounted with
+the rest of Better Auth under `/api/auth/*`. Its `jwt` plugin signs the access
+tokens. The discovery path a client follows:
+
+1. `POST /mcp` without a valid token answers `401` with
+   `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp"`
+   (plus `error="invalid_token"` when a token was sent).
+2. `GET /.well-known/oauth-protected-resource/mcp` (RFC 9728; the bare
+   `/.well-known/oauth-protected-resource` answers the same) names the resource
+   `<origin>/mcp` and the authorization server `<origin>/api/auth`.
+3. `GET /.well-known/oauth-authorization-server/api/auth` (RFC 8414; the bare
+   name answers the same, and so do `/.well-known/openid-configuration` and
+   `/.well-known/openid-configuration/api/auth`) names the endpoints under
+   `/api/auth/oauth2/*`: `register`, `authorize`, `token`, and the key set at
+   `/api/auth/jwks`.
+4. The client registers itself (`POST /api/auth/oauth2/register`, RFC 7591) as a
+   public client. Nobody pre-registers it, and registration needs no
+   credential.
+5. The browser goes to `/api/auth/oauth2/authorize` with PKCE (`S256` is the only
+   method, and every client must use it). Without a session it is sent to
+   `/app/oauth/sign-in`, where the person signs in or creates an account
+   (`OMUL_SIGNUP_DISABLED` governs the second, REQ251). Then it is sent to
+   `/app/oauth/consent`, which names the client and what it may do; **Allow** or
+   **Deny** returns the browser to the client's `redirect_uri`. Both pages carry
+   the request signed by the server in their query, and the server checks that
+   signature.
+6. The client exchanges the code at `/api/auth/oauth2/token` with
+   `resource=<origin>/mcp` (RFC 8707). The token endpoint refuses any other
+   resource. Only the `authorization_code` and `refresh_token` grants are on,
+   and the scopes are `openid` and `offline_access`.
+
+### What `/mcp` accepts
+
+`/mcp` accepts a JWT access token only if all of these hold. The token is
+signed with this server's own key set, and its `aud` names `<origin>/mcp` for
+the origin the request arrived on. Its `iss` is this server's issuer (the
+configured public origin's `/api/auth`, or `http://localhost:<PORT>/api/auth`
+when none is configured). Its `azp` names a registered client that is not
+disabled, and its `sub` names an account that still exists. Everything else
+answers the `401` above. That covers a token issued without a `resource` (an
+opaque one), a token for another audience, a personal API key, an edit token
+and the session JWT of `/api/auth/token`.
+
+**The access token is a credential at `/mcp` and nowhere else.** No plugin
+teaches `getSession` to read it, and the provider's own
+`/api/auth/oauth2/userinfo` route, the one route that would, answers `404`
+(`refuseUserInfo` in `server/accounts.ts`). A client reads the account id it
+was granted from the ID token instead. `resolveUserId` resolves no account from it in
+the `Authorization: Bearer` slot or in `x-api-key`, so every `/api/*` route
+answers it as it answers any unknown Bearer value. An account-gated route
+answers `401`, and a create is anonymous. The admin surface reads cookie
+sessions only. No tool result, error or log line carries an edit token, its
+hash, `creatorId`, a results-link token, an API key, or the OAuth access or
+refresh token.
+
+### Root paths
+
+`/mcp` and the three `/.well-known/` names above are in
+`ROOT_OWNED_SERVICE_PREFIXES` (`server/app-paths.ts`), and through it in
+`APP_OWNED_PREFIXES`. A reverse proxy on a host shared with the marketing site
+must route all four to the app (REQ179). The app owns those three
+`/.well-known/` names and leaves every other name under `/.well-known` to the
+site. The Vite dev server forwards all four to `:3000` without rewriting the
+host (`vite.config.ts`), so a client in development connects to
+`http://localhost:5173/mcp` and signs in on the pages Vite serves.
 
 ## Rate limits (REQ145)
 

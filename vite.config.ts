@@ -97,6 +97,17 @@ export default defineConfig({
         target: "http://localhost:3000",
         ws: true,
       },
+      // The MCP endpoint and the discovery names an MCP client reads (REQ257,
+      // server/routes/mcp.ts), so a client in development can use
+      // http://localhost:5173/mcp and sign in on the pages this server serves.
+      // `changeOrigin` stays off here: the server names the resource and the
+      // issuer after the origin the request arrived on, and a client checks
+      // that the resource it is handed is the URL it connected to.
+      "^/(mcp|\\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration))(/.*)?$":
+        {
+          target: "http://localhost:3000",
+          changeOrigin: false,
+        },
     },
   },
 });

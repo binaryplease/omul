@@ -1,5 +1,9 @@
 import { useEffect } from "react";
-import { APP_BASE_PATH } from "../server/app-paths";
+import {
+	APP_BASE_PATH,
+	OAUTH_CONSENT_PATH,
+	OAUTH_SIGN_IN_PATH,
+} from "../server/app-paths";
 import {
 	KEPT_QUERY_PARAMS_META,
 	keepsQueryParam,
@@ -56,7 +60,9 @@ export type Route =
 	 * nobody is *sent* this link, so it has no claim on the root, and a root
 	 * prefix would have to be taught to every proxy in front of the app.
 	 */
-	| { page: "adminFeedback" };
+	| { page: "adminFeedback" }
+	| { page: "oauthSignIn" }
+	| { page: "oauthConsent" };
 
 /** Where the administrators' feedback page lives (REQ185). */
 export const ADMIN_FEEDBACK_PATH = `${APP_BASE_PATH}/admin/feedback`;
@@ -92,6 +98,8 @@ export function routeForLocation(path: string, hash: string): Route {
 	if (path === "/templates") return { page: "templates" };
 	if (path === "/generate") return { page: "generate" };
 	if (path === ADMIN_FEEDBACK_PATH) return { page: "adminFeedback" };
+	if (path === OAUTH_SIGN_IN_PATH) return { page: "oauthSignIn" };
+	if (path === OAUTH_CONSENT_PATH) return { page: "oauthConsent" };
 	if (hash === "create") return { page: "create" };
 	if (hash === "join") return { page: "join" };
 	return { page: "home" };
@@ -121,6 +129,10 @@ export function pathForRoute(route: Route): string {
 			return `${APP_BASE_PATH}#join`;
 		case "adminFeedback":
 			return ADMIN_FEEDBACK_PATH;
+		case "oauthSignIn":
+			return OAUTH_SIGN_IN_PATH;
+		case "oauthConsent":
+			return OAUTH_CONSENT_PATH;
 		// Everything below is a link somebody may already hold, so it stays where
 		// it has always been.
 		case "templates":

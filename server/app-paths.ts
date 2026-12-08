@@ -51,6 +51,15 @@ export const APP_BASE_PATH = "/app";
 export const APP_ASSET_BASE = `${APP_BASE_PATH}/`;
 
 /**
+ * The two pages the OAuth authorization server sends a browser to while an MCP
+ * client signs somebody in (REQ257): signing in, then approving the client.
+ * Under {@link APP_BASE_PATH}, so they add no root prefix; read by the auth
+ * server's configuration (`server/accounts.ts`) and the client router.
+ */
+export const OAUTH_SIGN_IN_PATH = `${APP_BASE_PATH}/oauth/sign-in`;
+export const OAUTH_CONSENT_PATH = `${APP_BASE_PATH}/oauth/consent`;
+
+/**
  * The root-level path prefixes the app still owns: the pages somebody is *sent*
  * to, which is why they cannot move under {@link APP_BASE_PATH} with the home
  * page.
@@ -77,14 +86,29 @@ export const ROOT_OWNED_PREFIXES = [
 
 /**
  * The root-level prefixes the *server* answers rather than the SPA: the HTTP
- * API (its docs and the discovery index with it) and the WebSocket.
+ * API (its docs and the discovery index with it), the WebSocket, and the MCP
+ * endpoint with the three `/.well-known/` names an MCP client reads to sign in
+ * to it (REQ257).
  *
  * Kept apart from {@link ROOT_OWNED_PREFIXES} because the difference matters to
  * both readers of this module: the static handler must never answer these with
  * `index.html`, and the dev server must never rewrite them onto the base — a
  * rewritten `/api/...` would be served an HTML page instead of being proxied.
+ *
+ * The `/.well-known/` entries are these three names and never `/.well-known`
+ * as a whole: the site on the same host owns every other name under it. Each
+ * covers its bare form and the path-suffixed one below it
+ * (`/.well-known/oauth-protected-resource/mcp`,
+ * `/.well-known/oauth-authorization-server/api/auth`).
  */
-export const ROOT_OWNED_SERVICE_PREFIXES = ["/api", "/ws"] as const;
+export const ROOT_OWNED_SERVICE_PREFIXES = [
+	"/api",
+	"/ws",
+	"/mcp",
+	"/.well-known/oauth-protected-resource",
+	"/.well-known/oauth-authorization-server",
+	"/.well-known/openid-configuration",
+] as const;
 
 /**
  * Every path prefix this app answers on a shared host, base included — what a

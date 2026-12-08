@@ -312,7 +312,7 @@ export function AuthDialog({
 	);
 }
 
-function AuthForm({
+export function AuthForm({
 	initialMode,
 	returnTo,
 	onDone,

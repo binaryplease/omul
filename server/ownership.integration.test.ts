@@ -13,20 +13,19 @@
  * routes) against a throw-away in-memory docstore and a temp auth DB.
  */
 
-// Env must be set before importing ./db, ./accounts, ./admin-events, ./admins
-// (they read it at module load). :memory: for the domain + admin stores; a temp
-// file for the auth DB so the Better Auth `user` table persists across the suite.
+// Env must be set before importing ./db, ./accounts and ./admin-events (they
+// read it at module load). :memory: for the domain + admin stores; a temp file
+// for the auth DB so the Better Auth `user` table persists across the suite.
 process.env.DATABASE_PATH = ":memory:";
 process.env.OMUL_ADMIN_DB = ":memory:";
 process.env.NODE_ENV = "test";
 
-// This suite's administrator, in a reserved example domain. The allowlist is
-// deployment-supplied (REQ164, server/admins.ts), so a suite that wants an admin
-// names one the same way an operator does — through the environment, before
-// ./routes/admin pulls the module in. Nothing about who is an admin ships in the
-// source any more, here or there.
-const ADMIN_EMAIL = "admin@example.com";
-process.env.OMUL_ADMIN_EMAILS = ADMIN_EMAIL;
+// This suite's administrator. The allowlist is deployment-supplied (REQ164,
+// server/admins.ts) and read once per process, so the test run names its one
+// administrator in the preload, through the environment the way an operator
+// does, before any suite can import ./admins — see server/test-preload.ts.
+// Nothing about who is an admin ships in the source, here or there.
+import { TEST_ADMIN_EMAIL as ADMIN_EMAIL } from "./test-preload";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";

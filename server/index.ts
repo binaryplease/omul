@@ -25,6 +25,7 @@ import { folderRoutes } from "./routes/folders";
 import { createInstanceAccessRoutes } from "./routes/instance-access";
 import { legalRoutes } from "./routes/legal";
 import { liveSocketRoutes } from "./routes/live-socket";
+import { mcpRoutes } from "./routes/mcp";
 import { rateLimitStartupReport } from "./rate-limit";
 import { presentationRoutes } from "./routes/presentations";
 import { rearmQuizWindowCloses } from "./services/presentations";
@@ -153,6 +154,11 @@ const app = new Elysia()
 							"Feedback about omul itself, sent to whoever runs this instance — from the app menu (REQ185) or in answer to the prompt after a session (REQ186). Each channel is off unless the operator enabled it; ask the config route first.",
 					},
 					{
+						name: "MCP",
+						description:
+							"The Model Context Protocol endpoint at `/mcp` (REQ257) and the OAuth discovery documents a client reads to sign in to it. `/mcp` accepts only an OAuth access token issued by this server for that resource.",
+					},
+					{
 						name: "Admin",
 						description:
 							"Operator-only surface: two-step confirmed actions (e.g. reassign presentation owner) and the admin audit log. Requires an admin cookie session.",
@@ -201,6 +207,11 @@ const app = new Elysia()
 	// the frontend (src/auth-client.ts) talks to this same-origin endpoint.
 	.get("/api/auth/*", ({ request }) => auth.handler(request))
 	.post("/api/auth/*", ({ request }) => auth.handler(request))
+
+	// ── MCP server and OAuth discovery (REQ257) ───────────────
+	// `/mcp` and the three root `/.well-known/` names an MCP client reads to sign
+	// in through the authorization server above (server/routes/mcp.ts).
+	.use(mcpRoutes)
 
 	// ── The template catalog (REQ005) ─────────────────────────
 	// Public and read-only: prebuilt decks that ship with the build. Registered

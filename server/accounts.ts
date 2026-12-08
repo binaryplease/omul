@@ -24,9 +24,12 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { apiKey } from "@better-auth/api-key";
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
+import { jwt } from "better-auth/plugins/jwt";
+import { OAUTH_CONSENT_PATH, OAUTH_SIGN_IN_PATH } from "./app-paths";
 import { resolveAuthSecret } from "./auth-secret";
 import { signUpDisabled } from "./instance-access";
 import { siblingDbPath } from "./sibling-db-path";
@@ -76,6 +79,61 @@ function resolveTrustedOrigins(): string[] {
 		if (trimmed) origins.add(trimmed);
 	}
 	return [...origins];
+}
+
+/** Where Better Auth is mounted, and so the path of the OAuth issuer (REQ257). */
+export const AUTH_BASE_PATH = "/api/auth";
+
+/** The MCP endpoint (REQ257): the one resource an OAuth access token is for. */
+export const MCP_RESOURCE_PATH = "/mcp";
+
+/**
+ * The origins this server's OAuth issuer can answer on (REQ257): the configured
+ * public origin when there is one, and otherwise the origins Better Auth already
+ * trusts, because without a configured base URL Better Auth names its issuer
+ * after the origin each request arrived on.
+ */
+function authOrigins(): string[] {
+	const configured = resolveBaseURL();
+	if (configured) return [new URL(configured).origin];
+	return resolveTrustedOrigins();
+}
+
+/**
+ * The origin a request to this server's OAuth or MCP surface is answered for:
+ * the configured public origin, or the request's own when none is configured —
+ * the same rule Better Auth uses to name its issuer.
+ */
+export function authOriginFor(request: Request): string {
+	const configured = resolveBaseURL();
+	return configured
+		? new URL(configured).origin
+		: new URL(request.url).origin;
+}
+
+/**
+ * Every value an access token's `aud` may name (RFC 8707): `/mcp` on each origin
+ * of {@link authOrigins}. The token endpoint refuses a `resource` outside this
+ * list, and `/mcp` accepts only the one for the origin it was asked on.
+ */
+export function mcpResourceAudiences(): string[] {
+	return authOrigins().map((origin) => `${origin}${MCP_RESOURCE_PATH}`);
+}
+
+/**
+ * The OAuth issuer (REQ257): the `iss` of every token this server signs, and
+ * the `issuer` its metadata names. It has to be fixed when the server starts —
+ * the `oauthProvider` plugin refuses to start on a base URL Better Auth only
+ * learns per request — so without a configured public origin it is the local
+ * server's own, `http://localhost:<PORT>`, which is the only origin such a
+ * server signs anyone in on (its trusted origins are the two localhost ones).
+ */
+export function oauthIssuer(): string {
+	const configured = resolveBaseURL();
+	const origin = configured
+		? new URL(configured).origin
+		: `http://localhost:${process.env.PORT || 3000}`;
+	return `${origin}${AUTH_BASE_PATH}`;
 }
 
 // Better Auth reuses one `emailVerification.sendVerificationEmail` hook for both
@@ -138,7 +196,7 @@ export function createAuth() {
 		secret: resolveAuthSecret(),
 		// Mount under /api/* alongside the rest of the HTTP surface. This
 		// matches the Better Auth client default, so the client needs no path config.
-		basePath: "/api/auth",
+		basePath: AUTH_BASE_PATH,
 		// Explicit base URL when provided (prod behind Caddy); otherwise Better Auth
 		// infers it from the request, which is correct for the dev Vite proxy.
 		baseURL: resolveBaseURL(),
@@ -296,14 +354,63 @@ export function createAuth() {
 		// 10/day cap is nonsensical for that and the sliding window never resets
 		// while a daemon keeps polling. Turning it off here also unblocks keys
 		// already minted with the cap baked in.
+		//
+		// The other two plugins are the OAuth authorization server behind `/mcp`
+		// (REQ257). `oauthProvider` lets an MCP client register itself and sign a
+		// person in with the authorization code flow; PKCE with `S256` is required
+		// of every client (the plugin's default, and the only method it offers).
+		// `jwt` signs the access token it issues for a `resource`, which is what
+		// carries the audience (RFC 8707): an opaque token records none, so `/mcp`
+		// could not tell a token meant for it from any other. Only the
+		// authorization code and refresh grants are on: `client_credentials` would
+		// issue a token with no account behind it. `disableSettingJwtHeader` keeps
+		// `get-session` from handing every cookie session a JWT it never asked for.
+		// Nothing here makes an access token a credential on `/api/*`: neither
+		// plugin teaches `getSession` to read one, so `resolveUserId` refuses it
+		// like any unknown Bearer value (see `server/routes/mcp.ts`).
 		plugins: [
 			apiKey({ enableSessionForAPIKeys: true, rateLimit: { enabled: false } }),
+			jwt({ disableSettingJwtHeader: true, jwt: { issuer: oauthIssuer() } }),
+			oauthProvider({
+				loginPage: OAUTH_SIGN_IN_PATH,
+				consentPage: OAUTH_CONSENT_PATH,
+				// `openid` because MCP clients that try OpenID Connect discovery ask
+				// for it, `offline_access` for a refresh token. No `profile` or
+				// `email`: a client the person approved learns their account id and
+				// nothing else about them.
+				scopes: ["openid", "offline_access"],
+				grantTypes: ["authorization_code", "refresh_token"],
+				// A client that knows only the `/mcp` URL registers itself (RFC 7591)
+				// as a public client. The consent page and the person's own sign-in
+				// stand between a registered client and an account's decks.
+				allowDynamicClientRegistration: true,
+				allowUnauthenticatedClientRegistration: true,
+				validAudiences: mcpResourceAudiences(),
+				// The root `/.well-known/*` names are served by `server/routes/mcp.ts`.
+				silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
+			}),
 		],
 		hooks: {
 			before: createAuthMiddleware(async (context) => {
 				requireDeletionPassword(context.path, context.body);
+				refuseUserInfo(context.path);
 			}),
 		},
+	});
+}
+
+/**
+ * Refuse the OAuth provider's userinfo route (REQ257). It is the one route
+ * under `/api/*` that reads an OAuth access token, and REQ257 keeps that token
+ * a credential at `/mcp` alone. A client learns the account id it was granted
+ * from the ID token, so nothing it needs is lost. Runs as a `hooks.before`,
+ * before the plugin reads the token.
+ */
+function refuseUserInfo(path: string): void {
+	if (path !== "/oauth2/userinfo") return;
+	throw APIError.from("NOT_FOUND", {
+		code: "USERINFO_NOT_OFFERED",
+		message: "This server does not offer the userinfo endpoint",
 	});
 }
 
@@ -362,6 +469,35 @@ async function sessionUserId(headers: Headers): Promise<string | null> {
 }
 
 /**
+ * Header sets built in this process for one account (REQ257), keyed by the
+ * object itself. Nothing that arrives over the wire is ever in it: an entry is
+ * made only by {@link headersActingAs}, and a `Headers` object a request
+ * carries is a different object from every one made there.
+ */
+const boundAccounts = new WeakMap<Headers, string>();
+
+/**
+ * An empty header set that {@link resolveUserId} resolves to `userId`.
+ *
+ * This is how an MCP tool runs a route's logic for the account the `/mcp`
+ * handler resolved from its access token: the route reads the account from
+ * these headers exactly as it reads a cookie session or an API key, and the
+ * access token itself never reaches it. The set carries no `Authorization`
+ * value, so no edit token, results token or API key rides along, and the
+ * cookie-only admin gate ({@link resolveSessionAccount}) does not read it.
+ */
+export function headersActingAs(userId: string): Headers {
+	const headers = new Headers();
+	boundAccounts.set(headers, userId);
+	return headers;
+}
+
+/** Whether `headers` was made by {@link headersActingAs}. */
+export function isBoundAccountRequest(headers: Headers): boolean {
+	return boundAccounts.has(headers);
+}
+
+/**
  * Resolve the authenticated user id behind a request, or `null` when there is
  * no valid session. Honours both a Better Auth cookie session and a personal
  * API key (the apiKey plugin reads the `x-api-key` header), so a single call
@@ -377,6 +513,8 @@ async function sessionUserId(headers: Headers): Promise<string | null> {
  * silently downgrading the request to anonymous.
  */
 export async function resolveUserId(headers: Headers): Promise<string | null> {
+	const bound = boundAccounts.get(headers);
+	if (bound) return bound;
 	const primary = new Headers(headers);
 	primary.delete("authorization");
 	const direct = await sessionUserId(primary);
@@ -413,6 +551,17 @@ export async function resolveUserId(headers: Headers): Promise<string | null> {
 export function isApiKeyRequest(headers: Headers): boolean {
 	if (headers.has("x-api-key")) return true;
 	return (headers.get("authorization") ?? "").startsWith("Bearer ");
+}
+
+/**
+ * Whether a create on this request is owned by its account alone, with no edit
+ * token minted: a personal API key, or an MCP tool call (REQ257). Either way
+ * the account already edits the deck as its owner, and for an MCP call a token
+ * would hand the model a credential for the deck. Pair it with a non-null
+ * `resolveUserId`, as {@link isApiKeyRequest} says.
+ */
+export function isAccountCredentialRequest(headers: Headers): boolean {
+	return isApiKeyRequest(headers) || isBoundAccountRequest(headers);
 }
 
 /** A registered account resolved by email — its id plus contact identity. */

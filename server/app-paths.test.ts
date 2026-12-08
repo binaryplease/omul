@@ -89,6 +89,41 @@ describe("which paths this app owns on a shared host", () => {
 		}
 	});
 
+	test("the MCP endpoint and its three discovery names are owned but are not pages (REQ257)", () => {
+		for (const prefix of [
+			"/mcp",
+			"/.well-known/oauth-protected-resource",
+			"/.well-known/oauth-authorization-server",
+			"/.well-known/openid-configuration",
+		]) {
+			expect(ROOT_OWNED_SERVICE_PREFIXES).toContain(prefix);
+			expect(APP_OWNED_PREFIXES).toContain(prefix);
+		}
+		for (const pathname of [
+			"/mcp",
+			"/.well-known/oauth-protected-resource",
+			"/.well-known/oauth-protected-resource/mcp",
+			"/.well-known/oauth-authorization-server",
+			"/.well-known/oauth-authorization-server/api/auth",
+			"/.well-known/openid-configuration",
+			"/.well-known/openid-configuration/api/auth",
+		]) {
+			expect(isAppPagePath(pathname)).toBe(false);
+			expect(isAppOwnedPath(pathname)).toBe(true);
+		}
+	});
+
+	test("the app takes those three /.well-known names, not /.well-known as a whole", () => {
+		for (const pathname of [
+			"/.well-known",
+			"/.well-known/security.txt",
+			"/.well-known/apple-app-site-association",
+			"/mcp-server",
+		]) {
+			expect(isAppOwnedPath(pathname)).toBe(false);
+		}
+	});
+
 	test("the proxy list is the base plus the pages plus the services", () => {
 		expect([...APP_OWNED_PREFIXES]).toEqual([
 			APP_BASE_PATH,

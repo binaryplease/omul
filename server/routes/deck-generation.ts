@@ -25,7 +25,7 @@
  */
 
 import { Elysia } from "elysia";
-import { isApiKeyRequest, resolveUserId } from "../accounts";
+import { isAccountCredentialRequest, resolveUserId } from "../accounts";
 import {
 	ACCOUNT_REQUIRED_MESSAGE,
 	type DeckGenerationRefusal,
@@ -37,9 +37,9 @@ import {
 	guestCreationDisabled,
 } from "../instance-access";
 import { guardGeneration } from "../rate-limit";
-import { GenerateDeckSchema } from "../schemas";
+import { type GenerateDeckInput, GenerateDeckSchema } from "../schemas";
 import { createPresentation } from "../services/presentations";
-import { sanitize } from "./presentations";
+import { type RouteCaller, type RouteOutcome, sanitize } from "./presentations";
 
 /**
  * What each stated refusal answers with.
@@ -59,6 +59,93 @@ const REFUSAL_STATUS: Record<DeckGenerationRefusal, number> = {
 	"provider-failed": 502,
 	"unusable-draft": 502,
 };
+
+/**
+ * Generate a draft deck for `caller` — the logic of `POST /api/deck-generation`,
+ * shared with the MCP tool `generate_deck` (REQ257) so both keep one set of
+ * rules: availability, the account requirement, the generation budget, and the
+ * create rules of {@link createPresentation}.
+ */
+export async function generateDeckAs(
+	generator: DeckGenerator,
+	body: GenerateDeckInput,
+	caller: RouteCaller,
+): Promise<RouteOutcome> {
+	// Availability first, and deliberately before the rate limit: a
+	// deployment that cannot generate answers the same 503 however often
+	// it is asked, and spending a budget to say so would let an
+	// unconfigured server lock out the moment it is configured.
+	const availability = generator.availability();
+	if (!availability.available) {
+		return {
+			status: REFUSAL_STATUS.unavailable,
+			body: {
+				error: availability.reason,
+				refused: "unavailable" satisfies DeckGenerationRefusal,
+			},
+		};
+	}
+	// Who is asking, resolved once and used twice: to decide whether they
+	// may spend the operator's provider budget at all, and — further down
+	// — to record them as the deck's owner.
+	const userId = await resolveUserId(caller.headers);
+	// The second control on the paid path, and the one the rate-limit
+	// switch cannot reach (see DECK_GENERATION_ANONYMOUS_ENV). Refused
+	// before the budget is spent as well as before the provider is called,
+	// so a signed-out caller costs this deployment nothing at all and a
+	// legitimate one is not drained of budget by refusals they cannot act
+	// on.
+	//
+	// `requiresAccount` is also `true` while the operator closed creating
+	// without an account (REQ252); the caller is then told that, rather
+	// than that this server drafts for account holders only.
+	// The guest-creation switch is also checked here directly, so a
+	// generator whose report leaves it out cannot drop the refusal.
+	const guestCreationClosed = guestCreationDisabled();
+	if ((availability.requiresAccount || guestCreationClosed) && !userId) {
+		return {
+			status: REFUSAL_STATUS["account-required"],
+			body: {
+				error: guestCreationClosed
+					? GUEST_CREATION_CLOSED_MESSAGE
+					: ACCOUNT_REQUIRED_MESSAGE,
+				refused: "account-required" satisfies DeckGenerationRefusal,
+			},
+		};
+	}
+	// Rate-limited before the provider is called, because *that* is the
+	// expensive step and it is billed to the operator (REQ145).
+	const overLimit = guardGeneration(caller.client);
+	if (overLimit) return overLimit;
+
+	const generated = await generator.generate(body.prompt, body.language);
+	if (!generated.ok) {
+		return {
+			status: REFUSAL_STATUS[generated.refused],
+			body: { error: generated.error, refused: generated.refused },
+		};
+	}
+
+	// From here it is an ordinary create, and every rule the create route
+	// keeps is kept by calling the same function it calls: the owner is
+	// recorded when the request is authenticated, and an API-key create or an
+	// MCP tool's create (REQ257) is not minted an edit token.
+	const ownedByAccount =
+		isAccountCredentialRequest(caller.headers) && Boolean(userId);
+	const presentation = await createPresentation(
+		generated.title,
+		generated.slides,
+		// A generated deck's room settings are the defaults, exactly as a
+		// template create's are: the brief said what to ask, not whether to
+		// open the room's chat.
+		{ language: body.language },
+		{ creatorId: userId, mintToken: !ownedByAccount },
+	);
+	return {
+		status: 201,
+		body: sanitize(presentation, { includeToken: true, canEdit: true }),
+	};
+}
 
 /**
  * The generation routes over a given generator.
@@ -88,71 +175,13 @@ export function createDeckGenerationRoutes(
 			.post(
 				"/deck-generation",
 				async ({ body, request, server, set }) => {
-					// Availability first, and deliberately before the rate limit: a
-					// deployment that cannot generate answers the same 503 however often
-					// it is asked, and spending a budget to say so would let an
-					// unconfigured server lock out the moment it is configured.
-					const availability = generator.availability();
-					if (!availability.available) {
-						set.status = REFUSAL_STATUS.unavailable;
-						return {
-							error: availability.reason,
-							refused: "unavailable" satisfies DeckGenerationRefusal,
-						};
-					}
-					// Who is asking, resolved once and used twice: to decide whether they
-					// may spend the operator's provider budget at all, and — further down
-					// — to record them as the deck's owner.
-					const userId = await resolveUserId(request.headers);
-					// The second control on the paid path, and the one the rate-limit
-					// switch cannot reach (see DECK_GENERATION_ANONYMOUS_ENV). Refused
-					// before the budget is spent as well as before the provider is called,
-					// so a signed-out caller costs this deployment nothing at all and a
-					// legitimate one is not drained of budget by refusals they cannot act
-					// on.
-					//
-					// `requiresAccount` is also `true` while the operator closed creating
-					// without an account (REQ252); the caller is then told that, rather
-					// than that this server drafts for account holders only.
-					// The guest-creation switch is also checked here directly, so a
-					// generator whose report leaves it out cannot drop the refusal.
-					const guestCreationClosed = guestCreationDisabled();
-					if ((availability.requiresAccount || guestCreationClosed) && !userId) {
-						set.status = REFUSAL_STATUS["account-required"];
-						return {
-							error: guestCreationClosed
-								? GUEST_CREATION_CLOSED_MESSAGE
-								: ACCOUNT_REQUIRED_MESSAGE,
-							refused: "account-required" satisfies DeckGenerationRefusal,
-						};
-					}
-					// Rate-limited before the provider is called, because *that* is the
-					// expensive step and it is billed to the operator (REQ145).
-					const overLimit = guardGeneration({ request, server });
-					if (overLimit) return overLimit;
-
-					const generated = await generator.generate(body.prompt, body.language);
-					if (!generated.ok) {
-						set.status = REFUSAL_STATUS[generated.refused];
-						return { error: generated.error, refused: generated.refused };
-					}
-
-					// From here it is an ordinary create, and every rule the create route
-					// keeps is kept by calling the same function it calls: the owner is
-					// recorded when the request is authenticated, and an API-key create is
-					// not minted a redundant edit token.
-					const viaApiKey = isApiKeyRequest(request.headers) && Boolean(userId);
-					const presentation = await createPresentation(
-						generated.title,
-						generated.slides,
-						// A generated deck's room settings are the defaults, exactly as a
-						// template create's are: the brief said what to ask, not whether to
-						// open the room's chat.
-						{ language: body.language },
-						{ creatorId: userId, mintToken: !viaApiKey },
-					);
-					set.status = 201;
-					return sanitize(presentation, { includeToken: true, canEdit: true });
+					const outcome = await generateDeckAs(generator, body, {
+						headers: request.headers,
+						client: { request, server },
+					});
+					if (outcome instanceof Response) return outcome;
+					set.status = outcome.status;
+					return outcome.body;
 				},
 				{
 					body: GenerateDeckSchema,
