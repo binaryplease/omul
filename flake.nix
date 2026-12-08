@@ -19,7 +19,7 @@
       # without one gets no `omul-server` package. Every change to `bun.lock`
       # needs new values here — docs/maintaining.md says how to obtain them.
       serverNodeModulesHashes = {
-        x86_64-linux = "sha256-iPEU77REU/+/xXI2ho/HHmnWHB0yijva6fVZbWTFPzw=";
+        x86_64-linux = "sha256-5N555CsGojz0D08ugAytm4PscHwrvMhftmrVVFktMcI=";
       };
     in
     flake-utils.lib.eachDefaultSystem (

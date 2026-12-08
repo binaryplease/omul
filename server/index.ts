@@ -1,6 +1,5 @@
 import { openapi } from "@elysiajs/openapi";
 import { Elysia } from "elysia";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { auth, ensureAuthSchema } from "./accounts";
 import { adminAllowlistStartupReport, adminEmails } from "./admins";
 import { connectDb } from "./db";
@@ -71,7 +70,9 @@ await rearmQuizWindowCloses();
 const app = new Elysia()
 	// ── OpenAPI docs (Scalar UI at /api/docs, spec at /api/docs/json) ─
 	// Registered before routes so route schemas (Zod via Standard Schema)
-	// are discovered. `mapJsonSchema.zod` converts Zod 3 schemas → JSON Schema.
+	// are discovered. Zod 4 converts itself through Standard JSON Schema, which
+	// the plugin reads as the request's input side and the response's output
+	// side, so no `mapJsonSchema` converter is passed.
 	.use(
 		openapi({
 			path: "/api/docs",
@@ -85,7 +86,6 @@ const app = new Elysia()
 				hideDownloadButton: true,
 				showDeveloperTools: "never",
 			},
-			mapJsonSchema: { zod: zodToJsonSchema },
 			documentation: {
 				info: {
 					title: "omul API",

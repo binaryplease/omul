@@ -387,7 +387,7 @@ type Environment = Record<string, string | undefined>;
 function readWholeNumberSetting(
 	environment: Environment,
 	name: string,
-	schema: z.ZodType<number, z.ZodTypeDef, string>,
+	schema: z.ZodType<number, string>,
 	expected: string,
 ): number | null {
 	const written = (environment[name] ?? "").trim();
