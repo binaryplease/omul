@@ -1087,7 +1087,7 @@ describe("Profanity filter on free text (REQ085)", () => {
 		await preFilterStore.update(deck.id, {});
 		const rawStore = createStore(
 			"presentations",
-			z.object({ id: z.string() }).passthrough(),
+			z.object({ id: z.string() }).loose(),
 		);
 		const onDisk = (await rawStore.findOne(deck.id)) as AnyJson;
 		expect("profanityFilterEnabled" in onDisk).toBe(false);

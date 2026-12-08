@@ -643,7 +643,7 @@ describe("Quiz audio cue (REQ058)", () => {
 		// What is on disk, read with no schema to fill anything in.
 		const rawStore = createStore(
 			"presentations",
-			z.object({ id: z.string() }).passthrough(),
+			z.object({ id: z.string() }).loose(),
 		);
 		const onDisk = (await rawStore.findOne(presentation.id)) as AnyJson;
 		expect(onDisk.slides.length).toBe(3);

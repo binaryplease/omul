@@ -1566,7 +1566,7 @@ describe("Repeat passes (REQ083)", () => {
 			await prePassVotes.update(stored.id as string, {});
 			const rawVotes = createStore(
 				"votes",
-				z.object({ id: z.string() }).passthrough(),
+				z.object({ id: z.string() }).loose(),
 			);
 			const onDisk = (await rawVotes.findOne(stored.id as string)) as AnyJson;
 			expect("pass" in onDisk).toBe(false);

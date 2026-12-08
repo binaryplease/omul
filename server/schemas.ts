@@ -1249,8 +1249,12 @@ export const SlideSchema = z.object({
 	 * REQ043). Always present — a numeric estimate needs a frame to be an
 	 * estimate rather than a free-text number — so it defaults to the whole
 	 * 0–100 range in steps of 1 rather than being nullable.
+	 *
+	 * `.prefault({})` rather than `.default({})` here and on every other object
+	 * whose own fields carry the defaults: Zod 4 hands a `.default()` value back
+	 * as it is, while `.prefault()` parses `{}` and so fills those fields.
 	 */
-	guessRange: GuessRangeSchema.default({}),
+	guessRange: GuessRangeSchema.prefault({}),
 	/**
 	 * Guess the Number: the correct number to reveal and the deviation from it
 	 * that still counts (REQ041, REQ042). `null` — the default — is not "no
@@ -1279,9 +1283,9 @@ export const SlideSchema = z.object({
 	 */
 	formFields: z.array(FormFieldSchema).max(FORM_FIELD_LIMIT).default([]),
 	/** 2x2 Grid: the horizontal dimension (REQ048, REQ049). */
-	gridXAxis: GridAxisSchema.default({}),
+	gridXAxis: GridAxisSchema.prefault({}),
 	/** 2x2 Grid: the vertical dimension (REQ048, REQ049). */
-	gridYAxis: GridAxisSchema.default({}),
+	gridYAxis: GridAxisSchema.prefault({}),
 	/**
 	 * 2x2 Grid: allow participants to mark an item "not assessable" instead of
 	 * placing it (REQ050) — the same affordance `scaleAllowSkip` gives a scale
@@ -1752,8 +1756,8 @@ export const SlideInputSchema = SlideSchema.extend({
 		)
 		.max(FORM_FIELD_LIMIT)
 		.default([]),
-	gridXAxis: GridAxisInputSchema.default({}),
-	gridYAxis: GridAxisInputSchema.default({}),
+	gridXAxis: GridAxisInputSchema.prefault({}),
+	gridYAxis: GridAxisInputSchema.prefault({}),
 });
 
 export type SlideInput = z.infer<typeof SlideInputSchema>;
@@ -1803,18 +1807,26 @@ export function slideWriteRefusalFor(slides: readonly unknown[]): {
 			issue.path.length > 0 ? issue.path.join(".") : "this slide";
 		const limit =
 			issue.code === "too_big" &&
-			(issue.type === "string" || issue.type === "array")
+			(issue.origin === "string" || issue.origin === "array")
 				? {
 						kind:
-							issue.type === "string"
+							issue.origin === "string"
 								? ("characters" as const)
 								: ("items" as const),
 						maximum: Number(issue.maximum),
 					}
 				: null;
+		// A ceiling keeps the sentence the editor showed under Zod 3; Zod 4's own
+		// wording for it is "Too big: expected string to have <=5000 characters".
+		const detail =
+			limit === null
+				? issue.message
+				: limit.kind === "characters"
+					? `String must contain at most ${limit.maximum} character(s)`
+					: `Array must contain at most ${limit.maximum} element(s)`;
 		return {
 			slideIndex,
-			message: `Slide ${slideIndex + 1}, ${fieldPath}: ${issue.message}`,
+			message: `Slide ${slideIndex + 1}, ${fieldPath}: ${detail}`,
 			field: issue.path.join("."),
 			limit,
 		};
@@ -6371,7 +6383,7 @@ export const CreatePresentationSchema = z
 		 * none still gets the house theme, decided in `createPresentation`.
 		 */
 		theme: DeckThemeIdEnum.nullable().default(null),
-		themeBrand: DeckBrandSchema.optional().default({}),
+		themeBrand: DeckBrandSchema.prefault({}),
 		themeLogoUrl: z.string().optional().default(""),
 		themeLogoAlt: z.string().optional().default(""),
 	})
@@ -6389,7 +6401,7 @@ export const CreatePresentationSchema = z
 		// hand back a deck the caller can only tell apart by reading its slides.
 		if (fromCatalog && fromWorkspace) {
 			context.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: "custom",
 				path: ["workspaceTemplateId"],
 				message:
 					"A deck starts from one template — name templateId or workspaceTemplateId, not both",
@@ -6401,7 +6413,7 @@ export const CreatePresentationSchema = z
 		// request is malformed rather than a lookup across every workspace there is.
 		if (fromWorkspace && created.workspaceId.trim() === "") {
 			context.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: "custom",
 				path: ["workspaceId"],
 				message:
 					"A workspace's own template is used inside that workspace — name it as workspaceId",
@@ -6410,14 +6422,14 @@ export const CreatePresentationSchema = z
 		if (fromCatalog || fromWorkspace) return;
 		if (created.title.trim() === "") {
 			context.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: "custom",
 				path: ["title"],
 				message: "A presentation needs a title, or a template to take one from",
 			});
 		}
 		if (created.slides.length === 0) {
 			context.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: "custom",
 				path: ["slides"],
 				message: "A presentation needs at least one slide, or a template to copy them from",
 			});
@@ -6725,7 +6737,7 @@ export const PresentationSchema = z.object({
 	 * every surface.
 	 */
 	theme: DeckThemeIdEnum.default(DEFAULT_DECK_THEME),
-	themeBrand: DeckBrandSchema.default({}),
+	themeBrand: DeckBrandSchema.prefault({}),
 	themeLogoUrl: z.string().default(""),
 	themeLogoAlt: z.string().default(""),
 	/**
@@ -8010,7 +8022,7 @@ export const StoredPresentationSchema = z.object({
 	 * existed re-parses forward onto the house theme it was already wearing.
 	 */
 	theme: DeckThemeIdEnum.default(DEFAULT_DECK_THEME),
-	themeBrand: DeckBrandSchema.default({}),
+	themeBrand: DeckBrandSchema.prefault({}),
 	themeLogoUrl: z.string().default(""),
 	themeLogoAlt: z.string().default(""),
 	/**
@@ -8862,9 +8874,12 @@ export const McpPresentationIdInputSchema = z.object({
  * deck the account owns: a catalog template, or a title and slides. The tool
  * parses what it was given through {@link CreatePresentationSchema} as well,
  * so the route's refinement (a title and a slide, or a template) holds.
+ *
+ * Built from the create schema's `shape` because Zod 4 keeps a refinement on
+ * the object itself and refuses `.pick()` on an object that carries one.
  */
 export const McpCreatePresentationInputSchema =
-	CreatePresentationSchema.innerType().pick({
+	z.object(CreatePresentationSchema.shape).pick({
 		templateId: true,
 		title: true,
 		slides: true,
@@ -8879,7 +8894,7 @@ export const McpSlideOutputSchema = SlideSchema.pick({
 	id: true,
 	type: true,
 	question: true,
-}).passthrough();
+}).loose();
 
 /** One catalog entry in `list_templates`' answer. */
 export const McpTemplateOutputSchema = DeckTemplateSchema.pick({
@@ -8890,7 +8905,7 @@ export const McpTemplateOutputSchema = DeckTemplateSchema.pick({
 	tags: true,
 })
 	.extend({ slides: z.array(McpSlideOutputSchema).default([]) })
-	.passthrough();
+	.loose();
 
 /** One deck in a tool's answer, as the route projects it for the account. */
 export const McpPresentationOutputSchema = PresentationSchema.pick({
@@ -8902,7 +8917,7 @@ export const McpPresentationOutputSchema = PresentationSchema.pick({
 	mode: true,
 })
 	.extend({ slides: z.array(McpSlideOutputSchema).default([]) })
-	.passthrough();
+	.loose();
 
 export const McpListTemplatesOutputSchema = z.object({
 	templates: z.array(McpTemplateOutputSchema).default([]),
@@ -8943,7 +8958,7 @@ export const McpSlideResultOutputSchema = z
 		question: z.string().default(""),
 		withheld: z.boolean().default(false),
 	})
-	.passthrough();
+	.loose();
 
 export const McpResultsOutputSchema = z.object({
 	results: z.array(McpSlideResultOutputSchema).default([]),

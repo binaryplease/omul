@@ -287,37 +287,44 @@ interface SchemaReading {
 
 /**
  * Follow the wrappers that keep one stored shape underneath — `.optional()`,
- * `.nullable()`, `.default()`, `.catch()`, `.readonly()`, `.brand()`,
- * `.transform()`/`.refine()`/`z.preprocess()`, `.pipe()` and `z.lazy()` — to
- * the schema a stored value is actually read against.
+ * `.nullable()`, `.default()`, `.prefault()`, `.catch()`, `.readonly()`,
+ * `.transform()`/`z.preprocess()`, `.pipe()` and `z.lazy()` — to the schema a
+ * stored value is actually read against. Zod 4 keeps `.brand()` and
+ * `.refine()` on the schema itself, so neither leaves a wrapper to follow.
  */
 function unwrapStored(schema: z.ZodType): z.ZodType {
 	if (
 		schema instanceof z.ZodOptional ||
 		schema instanceof z.ZodNullable ||
 		schema instanceof z.ZodReadonly ||
-		schema instanceof z.ZodBranded
+		schema instanceof z.ZodDefault ||
+		schema instanceof z.ZodPrefault ||
+		schema instanceof z.ZodCatch ||
+		schema instanceof z.ZodLazy
 	) {
-		return unwrapStored(schema.unwrap());
+		return unwrapStored(schema.unwrap() as z.ZodType);
 	}
-	if (schema instanceof z.ZodDefault) return unwrapStored(schema.removeDefault());
-	if (schema instanceof z.ZodCatch) return unwrapStored(schema.removeCatch());
-	if (schema instanceof z.ZodEffects) return unwrapStored(schema.innerType());
-	if (schema instanceof z.ZodPipeline) return unwrapStored(schema._def.in);
-	if (schema instanceof z.ZodLazy) return unwrapStored(schema.schema);
+	// `.transform()` pipes the stored shape into a transform, and
+	// `z.preprocess()` pipes a transform into the stored shape.
+	if (schema instanceof z.ZodPipe) {
+		const { in: input, out: output } = schema.def;
+		return unwrapStored(
+			(input instanceof z.ZodTransform ? output : input) as z.ZodType,
+		);
+	}
 	return schema;
 }
 
 /** Whether a union or intersection has an object anywhere among its members. */
 function compositeDeclaresFields(schema: z.ZodType): boolean {
 	const members =
-		schema instanceof z.ZodUnion || schema instanceof z.ZodDiscriminatedUnion
+		schema instanceof z.ZodUnion
 			? [...schema.options]
 			: schema instanceof z.ZodIntersection
-				? [schema._def.left, schema._def.right]
+				? [schema.def.left, schema.def.right]
 				: [];
-	return members.some((member: z.ZodType) => {
-		const stored = unwrapStored(member);
+	return members.some((member) => {
+		const stored = unwrapStored(member as z.ZodType);
 		return stored instanceof z.ZodObject || compositeDeclaresFields(stored);
 	});
 }
@@ -348,19 +355,25 @@ function walkStoredSchema(
 			});
 			walkStoredSchema(fieldSchema, fieldPath, depth + 1, reading);
 		}
-		const catchall = stored._def.catchall as z.ZodType;
-		if (!(catchall instanceof z.ZodNever)) {
+		// Zod 4 leaves `catchall` unset on an object that strips unknown keys.
+		const catchall = stored.def.catchall as z.ZodType | undefined;
+		if (catchall !== undefined && !(catchall instanceof z.ZodNever)) {
 			walkStoredSchema(catchall, `${path}.<key>`, depth + 1, reading);
 		}
 	} else if (stored instanceof z.ZodArray) {
-		walkStoredSchema(stored.element, `${path}[]`, depth + 1, reading);
+		walkStoredSchema(stored.element as z.ZodType, `${path}[]`, depth + 1, reading);
 	} else if (stored instanceof z.ZodRecord) {
-		walkStoredSchema(stored.valueSchema, `${path}.<key>`, depth + 1, reading);
+		walkStoredSchema(
+			stored.valueType as z.ZodType,
+			`${path}.<key>`,
+			depth + 1,
+			reading,
+		);
 	} else if (stored instanceof z.ZodTuple) {
-		stored.items.forEach((item: z.ZodType, position: number) => {
-			walkStoredSchema(item, `${path}[${position}]`, depth + 1, reading);
+		stored.def.items.forEach((item, position) => {
+			walkStoredSchema(item as z.ZodType, `${path}[${position}]`, depth + 1, reading);
 		});
-		const rest = stored._def.rest as z.ZodType | null;
+		const rest = stored.def.rest as z.ZodType | null;
 		if (rest !== null) walkStoredSchema(rest, `${path}[]`, depth + 1, reading);
 	} else if (compositeDeclaresFields(stored)) {
 		reading.unreadable.push(path === "" ? "(the collection's schema)" : path);

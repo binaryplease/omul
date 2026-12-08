@@ -21,6 +21,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { z } from "zod";
 import { headersActingAs } from "./accounts";
 import type { DeckGenerator } from "./deck-generator";
 import type { GuardContext } from "./rate-limit";
@@ -67,11 +68,26 @@ export interface McpToolContext {
 	generator: DeckGenerator;
 }
 
-/** A tool's successful answer: the structured value, and the same as text. */
-function toolResult(structured: Record<string, unknown>): CallToolResult {
+/**
+ * A tool's successful answer: the structured value, and the same as text.
+ *
+ * The value is parsed through the tool's output schema first. The SDK lists that
+ * schema through Zod 4's JSON Schema conversion, which marks every field with a
+ * default as required, so a field the route leaves out (`withheld` on a tally
+ * that is not withheld) is filled here rather than refused by the client. A
+ * value the schema refuses is passed on as it is, for the SDK to refuse.
+ */
+function toolResult(
+	outputSchema: z.ZodType,
+	structured: Record<string, unknown>,
+): CallToolResult {
+	const parsed = outputSchema.safeParse(structured);
+	const value = parsed.success
+		? (parsed.data as Record<string, unknown>)
+		: structured;
 	return {
-		structuredContent: structured,
-		content: [{ type: "text", text: JSON.stringify(structured) }],
+		structuredContent: value,
+		content: [{ type: "text", text: JSON.stringify(value) }],
 	};
 }
 
@@ -121,7 +137,7 @@ function createdPresentation(body: unknown): CallToolResult {
 	if (presentation.creatorToken !== null) {
 		return toolError("The presentation was created, but could not be returned");
 	}
-	return toolResult({ presentation });
+	return toolResult(McpCreatedPresentationOutputSchema, { presentation });
 }
 
 /** Run a tool, answering an unexpected failure without its message. */
@@ -159,7 +175,7 @@ export function createMcpToolServer(context: McpToolContext): McpServer {
 		},
 		async (input) =>
 			guarded(async () =>
-				toolResult({
+				toolResult(McpListTemplatesOutputSchema, {
 					templates: listDeckTemplates({
 						category: input.category,
 						search: input.search,
@@ -208,7 +224,7 @@ export function createMcpToolServer(context: McpToolContext): McpServer {
 		},
 		async () =>
 			guarded(async () =>
-				toolResult({
+				toolResult(McpPresentationListOutputSchema, {
 					presentations: await readOwnPresentations(context.userId),
 				}),
 			),
@@ -230,7 +246,9 @@ export function createMcpToolServer(context: McpToolContext): McpServer {
 					await readPresentationAs(input.presentationId, caller),
 				);
 				if (status !== 200) return toolError(refusalMessage(status, body));
-				return toolResult({ presentation: body });
+				return toolResult(McpShownPresentationOutputSchema, {
+					presentation: body,
+				});
 			}),
 	);
 
@@ -250,7 +268,7 @@ export function createMcpToolServer(context: McpToolContext): McpServer {
 					await readResultsAs(input.presentationId, caller),
 				);
 				if (status !== 200) return toolError(refusalMessage(status, body));
-				return toolResult({ results: body });
+				return toolResult(McpResultsOutputSchema, { results: body });
 			}),
 	);
 
