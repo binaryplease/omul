@@ -427,7 +427,47 @@ describe("an option card under the pointer (REQ223)", () => {
 			expect(rule).toContain(":where(:not(");
 		}
 	});
+
+	test("a touch screen gives no card the hover style", () => {
+		// WebKit keeps `:hover` at the last tap point and hands it to the card the
+		// next question draws there, so on a phone that card wore the accent
+		// border before the participant touched it.
+		const css = readFileSync(join(import.meta.dir, "..", "index.css"), "utf8");
+		const hoverRules = cssRulesWithAncestors(css).filter((rule) =>
+			rule.prelude.includes(".option-card:hover"),
+		);
+		expect(hoverRules.length).toBeGreaterThan(0);
+		for (const rule of hoverRules) {
+			expect(rule.ancestors).toContain("@media (hover: hover)");
+		}
+	});
 });
+
+/** Every block in a stylesheet, with the at-rule and selector preludes it is nested in. */
+function cssRulesWithAncestors(
+	css: string,
+): { prelude: string; ancestors: string[] }[] {
+	const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+	const rules: { prelude: string; ancestors: string[] }[] = [];
+	const openBlocks: string[] = [];
+	let prelude = "";
+	for (const character of withoutComments) {
+		if (character === "{") {
+			const trimmed = prelude.trim().replace(/\s+/g, " ");
+			rules.push({ prelude: trimmed, ancestors: [...openBlocks] });
+			openBlocks.push(trimmed);
+			prelude = "";
+		} else if (character === "}") {
+			openBlocks.pop();
+			prelude = "";
+		} else if (character === ";") {
+			prelude = "";
+		} else {
+			prelude += character;
+		}
+	}
+	return rules;
+}
 
 describe("a participant's own verdict while the server withholds it (REQ228)", () => {
 	/** One question's entry as the scorecard sends it before the solution is out. */
