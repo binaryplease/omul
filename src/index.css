@@ -973,10 +973,19 @@ body {
    counts the same as `disabled`: a card that keeps focus after its answer is
    sent (REQ221) is exactly as unavailable as one that does not. The guard sits
    in `:where()` so it adds no specificity: a selected card under the pointer
-   (a phone keeps hover after the tap) still wears `.selected` below. */
-.option-card:hover:where(:not(:disabled, [aria-disabled="true"])) {
-	border-color: var(--color-accent);
-	background: var(--color-surface-hover);
+   still wears `.selected` below.
+
+   The rule applies only where the primary pointer can hover. A
+   touch browser keeps `:hover` at the point of the last tap, and WebKit gives
+   it to whatever element is drawn there next: when the presenter moves on, the
+   new question's card under the participant's finger matched `:hover` and wore
+   the accent border before anyone touched it. Tailwind's own `hover:`
+   utilities sit behind the same media query. */
+@media (hover: hover) {
+	.option-card:hover:where(:not(:disabled, [aria-disabled="true"])) {
+		border-color: var(--color-accent);
+		background: var(--color-surface-hover);
+	}
 }
 
 .option-card:disabled,
