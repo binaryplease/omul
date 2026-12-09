@@ -677,7 +677,7 @@ export type ChoiceScoring = {
 };
 
 /** The whole choice tally, normalized from the untyped results payload. */
-type ChoiceTally = {
+export type ChoiceTally = {
 	options: ChoiceResultOption[];
 	/** Selections cast. With multi-select this exceeds the head count. */
 	totalVotes: number;
@@ -720,7 +720,7 @@ export const MC_VALUE_DISPLAY_OPTIONS = mcValueDisplayOptions();
  * A choice tally as it arrives over the wire: JSON, so every field is nominally
  * optional until it has been read through {@link readChoiceTally}.
  */
-type ChoiceTallyPayload = Partial<ChoiceTally> | null | undefined;
+export type ChoiceTallyPayload = Partial<ChoiceTally> | null | undefined;
 
 /**
  * Read the wire payload into a tally with every field present.
@@ -741,7 +741,7 @@ type ChoiceTallyPayload = Partial<ChoiceTally> | null | undefined;
  * (`quizQuestionIsRunning`, read through `useQuizQuestionRunning` on the shared
  * screen), so this fallback is only ever reached after that.
  */
-function readChoiceTally(
+export function readChoiceTally(
 	results: ChoiceTallyPayload,
 	authored: { id: string; isCorrect?: boolean | null | undefined }[] = [],
 ): ChoiceTally {
@@ -774,7 +774,7 @@ function readChoiceTally(
  * option as participants tick more boxes. On a single-select slide the two
  * denominators are equal, so this is the familiar number.
  */
-function shareOfRespondents(count: number, respondentCount: number): number {
+export function shareOfRespondents(count: number, respondentCount: number): number {
 	return respondentCount > 0 ? (count / respondentCount) * 100 : 0;
 }
 
@@ -838,13 +838,19 @@ function MultiSelectNote({ tally, room }: { tally: ChoiceTally; room: Dict }) {
  * room averaged — which the first cannot give, because the speed component
  * (REQ054) separates two rooms that both answered correctly. Nobody is named;
  * a participant's own result is theirs alone, on their own screen.
+ *
+ * Exported for the phone's option quiz (REQ054), which draws this line under
+ * its answer cards once they carry the result, in place of the chart it used
+ * to sit under. `className` sets the spacing above it there.
  */
-function QuizScoreNote({
+export function QuizScoreNote({
 	scoring,
 	labels,
+	className = "mt-4",
 }: {
 	scoring: ChoiceScoring | null;
 	labels: ResultLabels;
+	className?: string;
 }) {
 	if (!scoring) return null;
 	// Before anyone has answered there is nothing to report — and an "0 of 0
@@ -855,7 +861,7 @@ function QuizScoreNote({
 	if (scoring.correctCount === null) return null;
 	const average = scoring.averagePoints ?? 0;
 	return (
-		<p className="mt-4 text-center text-sm text-text-muted">
+		<p className={`${className} text-center text-sm text-text-muted`}>
 			<span className="text-success font-semibold">
 				{labels.scoreCorrect(scoring.correctCount, scoring.answeredCount)}
 			</span>{" "}

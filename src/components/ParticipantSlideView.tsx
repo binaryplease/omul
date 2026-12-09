@@ -11,6 +11,24 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
+import {
+	ChoiceCardLabel,
+	ChoiceCardLead,
+	ChoiceCheckBox,
+	ChoiceFill,
+	type ChoiceRevealRow,
+	ChoiceRevealSummary,
+	ChoiceShare,
+	choiceCardDescription,
+	choiceCardMarkFor,
+	choiceFillBackground,
+	choiceVerdictFrame,
+	choiceOutcomeSpoken,
+	choiceRevealAnnouncement,
+	choiceRevealStageFor,
+	choiceWithheldMessage,
+	quizChoiceRevealStageFor,
+} from "./ChoiceReveal";
 import { ContentSlideView } from "./ContentSlideView";
 import { countdownRunFor } from "./CountdownFace";
 import { acceptedGridPoint, gridEndLabel, GridPlot, ownGridMarks } from "./GridPlot";
@@ -32,12 +50,17 @@ import {
 	useQuizCountdown,
 	useQuizQuestionRunning,
 } from "./QuizTimer";
-import { ResultsDisplay, resultLabelsFor } from "./Results";
+import {
+	QuizScoreNote,
+	ResultsDisplay,
+	readChoiceTally,
+	resultLabelsFor,
+} from "./Results";
 import { SLIDE_PLACEMENT_CLASSES } from "./SlideAppearance";
 import { SlideText } from "./SlideText";
 import { useToast } from "./ui/Toast";
 import { POLL_COLORS } from "../constants";
-import { type Dict, getDict } from "../i18n";
+import { type Dict, countPhrase, fillTemplate, getDict } from "../i18n";
 import type {
 	DeckMovedOnCode,
 	FormField,
@@ -77,12 +100,14 @@ import {
 	scorecardVerdictWithheld,
 	slideAcceptsSubmissions,
 	slideAppearanceFor,
+	slideHasCorrectAnswers,
 	slideMediaIsInteractionArea,
 	slideTextSizeFor,
 	snapGuessToGrid,
 	tallyVisibleToAudience,
 	isVoteRefusalCode,
 	VOTE_VALUE_MAX_LENGTH,
+	VoteReceiptSchema,
 } from "../types";
 
 // ── A participant's slide ─────────────────────────────────────
@@ -111,19 +136,20 @@ import {
  *
  * Renders nothing until the question is over — the caller decides that, on the
  * gate that also keeps a verdict from outrunning the presenter's reveal.
+ *
+ * Worn by the typed quiz (REQ055). An option quiz (REQ054) says the same
+ * verdict in one line in the countdown's slot ({@link QuizSlot}) and its running
+ * total under the cards; both read their words from {@link quizVerdictWord} and
+ * {@link QuizTotalScore}, so the two answer modes cannot drift apart.
  */
-function QuizVerdict({
+export function QuizVerdict({
 	result,
 	scorecard,
 	dict,
 }: {
 	/** This participant's entry on the scorecard, or null while it is withheld. */
-	result: {
-		answered: boolean;
-		isCorrect: boolean | null;
-		points: number;
-	} | null;
-	scorecard: { quizCount?: number; totalPoints?: number; maxPoints?: number } | null;
+	result: QuizOwnResult | null;
+	scorecard: QuizScorecardTotals | null;
 	dict: ReturnType<typeof getDict>;
 }) {
 	if (!result) return null;
@@ -134,28 +160,155 @@ function QuizVerdict({
 					result.isCorrect ? "text-success" : "text-text-muted"
 				}`}
 			>
-				{result.answered &&
-					(result.isCorrect ? <Check size={18} /> : <X size={18} />)}
-				{result.answered
-					? result.isCorrect
-						? dict.quizCorrect
-						: dict.quizIncorrect
-					: dict.quizNoAnswer}
+				<QuizVerdictIcon result={result} />
+				{quizVerdictWord(result, dict)}
 			</p>
 			<p className="mt-1 font-mono text-sm text-text-muted">
 				{`+${result.points} ${dict.quizPoints}`}
 			</p>
-			{/* The running total only reads as a total once there is more than one
-			    question to have totalled. */}
-			{/* Information rather than a caption, so the muted tier that clears
-			    4.5:1, not the dim one built for 3:1 (REQ222). */}
-			{(scorecard?.quizCount ?? 0) > 1 && (
-				<p className="mt-2 text-xs text-text-muted">
-					{`${dict.quizTotalScore}: ${scorecard?.totalPoints} / ${scorecard?.maxPoints}`}
+			<QuizTotalScore scorecard={scorecard} dict={dict} />
+		</div>
+	);
+}
+
+/** One participant's verdict on one quiz question, as the phone draws it (REQ056). */
+type QuizOwnResult = {
+	answered: boolean;
+	isCorrect: boolean | null;
+	points: number;
+};
+
+/** The scorecard's totals across the deck, as {@link QuizTotalScore} reads them. */
+type QuizScorecardTotals = {
+	quizCount?: number;
+	totalPoints?: number;
+	maxPoints?: number;
+};
+
+/** "Richtig!", "Leider falsch", or "Keine Antwort in der Zeit" without an answer. */
+export function quizVerdictWord(result: QuizOwnResult, dict: Dict): string {
+	if (!result.answered) return dict.quizNoAnswer;
+	return result.isCorrect ? dict.quizCorrect : dict.quizIncorrect;
+}
+
+/** The check or the cross beside the verdict; nothing without an answer. */
+function QuizVerdictIcon({ result }: { result: QuizOwnResult }) {
+	if (!result.answered) return null;
+	return result.isCorrect ? (
+		<Check size={18} aria-hidden="true" className="flex-shrink-0" />
+	) : (
+		<X size={18} aria-hidden="true" className="flex-shrink-0" />
+	);
+}
+
+/**
+ * "Dein bisheriger Punktestand: 2153 / 3000". The running total only reads as
+ * a total once there is more than one question to have totalled, so it is
+ * drawn from the second quiz question of a deck on. Information rather than a
+ * caption, so the muted tier that clears 4.5:1, not the dim one built for 3:1
+ * (REQ222).
+ */
+export function QuizTotalScore({
+	scorecard,
+	dict,
+}: {
+	scorecard: QuizScorecardTotals | null;
+	dict: Dict;
+}) {
+	if ((scorecard?.quizCount ?? 0) <= 1) return null;
+	return (
+		<p className="mt-2 text-xs text-text-muted">
+			{`${dict.quizTotalScore}: ${scorecard?.totalPoints} / ${scorecard?.maxPoints}`}
+		</p>
+	);
+}
+
+/**
+ * The slot above an option quiz's cards (REQ054, option C of concept round 4):
+ * the countdown while the question runs, and the verdict with its points —
+ * "Richtig! · +843 Punkte" — once this participant's result is out.
+ *
+ * The slot has one fixed height, `h-8`, which is the countdown's own (a 20px
+ * line and a 6px bar 6px under it), and it is drawn on every option quiz,
+ * untimed ones included, where it stays empty until the verdict comes. So the
+ * question and the cards stay where they are when the countdown gives way to
+ * the verdict: the verdict is one line laid out to that height and never
+ * grows the slot.
+ *
+ * What the verdict replaces is the "Time's up" state: under a reveal on click
+ * (REQ016) the countdown stays at "Time's up" until the presenter reveals, and
+ * under "Private" (REQ017) it stays there, because the verdict is drawn only
+ * where the phone may show the quiz's result (`quizResultReady`).
+ *
+ * The verdict is said by the status region under the cards
+ * ({@link quizRevealAnnouncement}); this line is what the eye reads.
+ */
+export function QuizSlot({
+	countdown,
+	result,
+	dict,
+}: {
+	countdown: Parameters<typeof QuizTimer>[0]["countdown"];
+	/** This participant's released verdict, or `null` while there is none. */
+	result: QuizOwnResult | null;
+	dict: Dict;
+}) {
+	return (
+		<div data-quiz-slot="" className={QUIZ_SLOT_CLASS}>
+			{result ? (
+				<p
+					data-quiz-verdict=""
+					className={`vote-pop flex items-center justify-center gap-2 whitespace-nowrap font-semibold leading-6 ${QUIZ_VERDICT_WORD_SIZE} ${
+						result.isCorrect ? "text-success" : "text-text-muted"
+					}`}
+				>
+					<QuizVerdictIcon result={result} />
+					<span>{quizVerdictWord(result, dict)}</span>
+					<span className={`font-mono font-medium text-text-muted ${QUIZ_VERDICT_POINTS_SIZE}`}>
+						{`· +${result.points} ${dict.quizPoints}`}
+					</span>
 				</p>
+			) : (
+				<QuizTimer
+					countdown={countdown}
+					label={dict.quizSecondsLeft}
+					spokenLabel={dict.quizSecondsLeftSpoken}
+					expiredLabel={dict.quizTimesUp}
+				/>
 			)}
 		</div>
 	);
+}
+
+/**
+ * The verdict line's type sizes. The line never wraps, so it must fit the
+ * column on the narrowest phone: at 320px the column is 288px (the view's 1rem
+ * padding on each side). The widest line, the Italian and German no-answer
+ * verdict, is 309px at the full sizes, so below a 370px viewport the word
+ * drops from 18px to 15px and the points from 14px to 12px.
+ */
+export const QUIZ_VERDICT_WORD_SIZE = "text-lg max-[370px]:text-[15px]";
+export const QUIZ_VERDICT_POINTS_SIZE = "text-sm max-[370px]:text-xs";
+
+/**
+ * The slot's box: one fixed height for the countdown and the verdict, and the
+ * countdown's former bottom margin, so the cards sit where they always sat.
+ */
+export const QUIZ_SLOT_CLASS = "mb-5 flex h-8 w-full flex-col justify-center";
+
+/**
+ * What the status region says when an option quiz's result is out (REQ054):
+ * "Richtig! +843 Punkte. Deine Wahl: Merkur. Richtige Antwort: Merkur." The own
+ * choice and the solution come from the cards' result once it is in hand.
+ */
+export function quizRevealAnnouncement(
+	result: QuizOwnResult,
+	reveal: Parameters<typeof choiceOutcomeSpoken>[0] | null,
+	dict: Dict,
+): string {
+	const parts = [`${quizVerdictWord(result, dict)} +${result.points} ${dict.quizPoints}.`];
+	if (reveal) parts.push(...choiceOutcomeSpoken(reveal, dict));
+	return parts.join(" ");
 }
 
 /** One question's entry on a participant's scorecard, as {@link QuizVerdict} reads it. */
@@ -203,7 +356,10 @@ export function ownQuizResultFor(
  *   rather than `disabled` by the caller, so the card the participant just
  *   pressed keeps keyboard focus instead of dropping it to the page.
  * - **`dimmed`**: unavailable and not the one chosen, so the chosen card is the
- *   one that stands out.
+ *   one that stands out. A card locked after "Fertig" that carries its result
+ *   (`carriesResult`, REQ014) is not dimmed by the lock: its marks — the quiet
+ *   "Correct" on an option not chosen above all — are what the participant
+ *   reads there.
  */
 export function choiceCardState({
 	optionId,
@@ -212,6 +368,7 @@ export function choiceCardState({
 	submitting,
 	blockedByCap,
 	locked,
+	carriesResult = false,
 }: {
 	optionId: string;
 	selectedIds: readonly string[];
@@ -219,6 +376,8 @@ export function choiceCardState({
 	submitting: boolean;
 	blockedByCap: boolean;
 	locked: boolean;
+	/** Whether the card draws the room's result (`ChoiceReveal.tsx`). */
+	carriesResult?: boolean;
 }): { selected: boolean; pending: boolean; unavailable: boolean; dimmed: boolean } {
 	const pending = pendingOptionId === optionId;
 	// Only single choices go pending, and a single choice is one card: while a
@@ -227,12 +386,353 @@ export function choiceCardState({
 	const selected =
 		pendingOptionId !== null ? pending : selectedIds.includes(optionId);
 	const unavailable = submitting || blockedByCap || locked;
+	const dimmedByLock = locked && !carriesResult;
 	return {
 		selected,
 		pending,
 		unavailable,
-		dimmed: (blockedByCap || locked || pendingOptionId !== null) && !selected,
+		dimmed: (blockedByCap || dimmedByLock || pendingOptionId !== null) && !selected,
 	};
+}
+
+/**
+ * Whether a choice slide asks the participant to tap "Fertig" before the phone
+ * shows the result (REQ014, variant A of the round-3 concept): an
+ * "all that apply" slide whose author marked a correct option. On such a slide
+ * the result names every correct option, so drawn after the first tick it
+ * would tell the participant which options are still missing.
+ *
+ * A single choice is one tap and the whole answer; a slide with no correct
+ * option has no solution to give away; a quiz is always single choice. All
+ * three keep showing the result as soon as the gates allow.
+ *
+ * Read off the phone's copy of the slide: a multiple-choice slide's `isCorrect`
+ * marks reach the audience under every reveal mode (`solutionVisibleToAudience`).
+ */
+export function choiceNeedsFinish(slide: Slide): boolean {
+	return (
+		slide.type === "multiple-choice" &&
+		maxSelectionsFor(slide) !== 1 &&
+		slideHasCorrectAnswers(slide)
+	);
+}
+
+/**
+ * Whether the participant has finished answering an "all that apply" slide
+ * with a correct option (REQ014), as the reveal and the lock read it.
+ *
+ * Finished means holding a selection and having either tapped "Fertig", or
+ * ticked while the presenter had not revealed the result yet (`tickedBeforeReveal`):
+ * under "On click" (REQ016, REQ102) the reveal itself ends the answer, so the
+ * cards of everybody who ticked before it lock and carry the result at once,
+ * and only who ticks after the reveal finishes with "Fertig". A slide that
+ * asks for no "Fertig" is always finished.
+ */
+export function choiceFinished({
+	needsFinish,
+	answered,
+	finishedHere,
+}: {
+	needsFinish: boolean;
+	/** Whether the participant holds at least one selection on the slide. */
+	answered: boolean;
+	/** "Fertig" tapped, or the last accepted tick came before the reveal. */
+	finishedHere: boolean;
+}): boolean {
+	if (!needsFinish) return true;
+	return answered && finishedHere;
+}
+
+/**
+ * Whether an accepted tick finishes the answer by itself once the presenter
+ * reveals the result (REQ014, REQ016, REQ102): true while the reveal is still
+ * due, so the reveal locks the cards of everybody who ticked before it. A tick
+ * accepted while the result may already be shown waits for "Fertig"; under
+ * "Private" (REQ017) no reveal comes, and the cards stay open.
+ */
+export function tickFinishesAtReveal({
+	tallyVisible,
+	resultsPrivate,
+}: {
+	/** `tallyVisibleToAudience` for the slide when the tick was accepted. */
+	tallyVisible: boolean;
+	/** Whether the effective results visibility is `private`. */
+	resultsPrivate: boolean;
+}): boolean {
+	return !tallyVisible && !resultsPrivate;
+}
+
+/**
+ * The "Fertig" button under the cards of an "all that apply" slide with a
+ * correct option (REQ014), and the hint under it: "Danach siehst du die Lösung
+ * und kannst nichts mehr ändern." The hint is the button's description.
+ *
+ * Inactive until the first tick, and while a tick is on its way: stated with
+ * `aria-disabled` and explained by the line above the cards ("Wähle alle
+ * zutreffenden aus"), which the button then names as a second description, so
+ * the reason reaches a screen reader and not only a pointer (ADR-0025).
+ */
+export function ChoiceFinishButton({
+	available,
+	hintId,
+	reasonId,
+	dict,
+	onFinish,
+}: {
+	available: boolean;
+	hintId: string;
+	/** The id of the line that says what to do first. */
+	reasonId: string;
+	dict: Dict;
+	onFinish: () => void;
+}) {
+	return (
+		<div className="pt-1 text-center">
+			<button
+				type="button"
+				className="btn-primary w-full"
+				aria-disabled={!available || undefined}
+				aria-describedby={available ? hintId : `${hintId} ${reasonId}`}
+				onClick={() => {
+					if (available) onFinish();
+				}}
+			>
+				{dict.choiceFinish}
+			</button>
+			<p id={hintId} className="mt-2 text-sm text-text-muted">
+				{dict.choiceFinishHint}
+			</p>
+		</div>
+	);
+}
+
+/**
+ * The options a participant holds on a multi-select choice slide once one tap
+ * was accepted (REQ014).
+ *
+ * The server toggles an option against the rows it holds and answers with the
+ * resulting `selection`, and that answer is what the cards show. The phone's
+ * own copy starts empty on every page load while the server's rows stay, so a
+ * toggle worked out locally after a reload read a tap on a held option as a
+ * tick while the server took it as a deselect: the card showed "your choice"
+ * on a vote nobody counted. The local toggle is the fallback for a transport
+ * whose answer names no selection — the preview (REQ104), which keeps no rows.
+ */
+export function heldChoiceSelection(
+	current: readonly string[],
+	optionId: string,
+	receipt: unknown,
+): string[] {
+	const parsed = VoteReceiptSchema.safeParse(receipt);
+	if (parsed.success && parsed.data.selection !== null) {
+		return parsed.data.selection;
+	}
+	return current.includes(optionId)
+		? current.filter((heldId) => heldId !== optionId)
+		: [...current, optionId];
+}
+
+/**
+ * The border colour of a chosen option card, or `undefined` to leave the card's
+ * own border.
+ *
+ * On a multiple-choice slide the participant's choice carries the accent in
+ * every state — while it is sent, before the reveal, with the tally hidden or
+ * shown, in a survey, single choice or "all that apply" — until a revealed
+ * result on a slide with a correct option colours it green or red
+ * (`choiceVerdictFrame`). The option colour stays on the card's colour square
+ * and its fill: two of those colours are the success green and the error red
+ * (`--color-poll-3`, `--color-poll-6`), so a border in them would call a wrong
+ * pick right, or a right one wrong. A quiz card keeps the option colour it
+ * always had until its result is out (REQ054); then `choiceVerdictFrame`
+ * colours the own choice green or red, as on a multiple-choice slide.
+ */
+export function choiceCardBorderColor({
+	selected,
+	isQuiz,
+	color,
+}: {
+	selected: boolean;
+	isQuiz: boolean;
+	/** The option's colour, by its position (`POLL_COLORS`). */
+	color: string;
+}): string | undefined {
+	if (!selected) return undefined;
+	return isQuiz ? color : "var(--color-accent)";
+}
+
+/**
+ * The line above an "all that apply" slide's cards (REQ014), in the deck's
+ * language: "Wähle alle zutreffenden aus · 2 gewählt", or the cap when the
+ * slide has one. The count joins once anything is ticked.
+ */
+export function choiceMultiHint({
+	limit,
+	selectedCount,
+	dict,
+}: {
+	/** 0 unlimited, n capped. */
+	limit: number;
+	selectedCount: number;
+	dict: Dict;
+}): string {
+	const instruction =
+		limit === 0
+			? dict.selectAllThatApply
+			: fillTemplate(dict.selectUpTo, { max: limit });
+	if (selectedCount === 0) return instruction;
+	return `${instruction} · ${countPhrase(dict, dict.choiceSelectedCount, selectedCount)}`;
+}
+
+/**
+ * One option card on a choice slide (REQ014, REQ221–REQ224): a button that
+ * stays focusable when it cannot be picked, says so with `aria-disabled`, and
+ * guards its click instead.
+ *
+ * On a plain multiple-choice slide the own choice wears the accent border, and
+ * once the room's result may be shown (`row`, REQ010/REQ013) the card carries
+ * it as variant D2 draws it (`ChoiceReveal.tsx`): the fill, the percentage, and
+ * on a slide with a correct option the green or red of the own choice, the
+ * quiet "Correct" on a correct option not chosen, and grey for the rest. The
+ * votes, the share and the marks are in its accessible description.
+ *
+ * A quiz card (REQ054) is drawn as it always was until its result is out: the
+ * chosen card in its option colour, no fill, no mark. Once the question is
+ * over and the deck's reveal setting allows it, the caller passes its `row`
+ * and the card carries the same D2 result; `QuizVerdict` still says how the
+ * answer went and what it scored.
+ */
+export function ChoiceOptionCard({
+	text,
+	color,
+	card,
+	isMulti,
+	isQuiz,
+	row,
+	descriptionId,
+	title,
+	dict,
+	onSelect,
+}: {
+	text: string;
+	/** The option's colour, by its position (`POLL_COLORS`). */
+	color: string;
+	card: ReturnType<typeof choiceCardState>;
+	isMulti: boolean;
+	isQuiz: boolean;
+	/** This option's result, or `null` while the card does not carry one. */
+	row: ChoiceRevealRow | null;
+	descriptionId: string;
+	title: string | undefined;
+	dict: Dict;
+	onSelect: () => void;
+}) {
+	const dimmed = card.dimmed ? "opacity-50" : "";
+	// Unavailable is said, not enforced by `disabled`: a disabled button gives
+	// up focus, and the card just pressed would drop the participant onto the
+	// page (REQ221). The click is guarded instead.
+	const handleClick = () => {
+		if (card.unavailable) return;
+		onSelect();
+	};
+	// The answer on its way (REQ224) — on the card it belongs to, and spoken by
+	// the status below.
+	const sending = card.pending && (
+		<span
+			aria-hidden="true"
+			className="flex flex-shrink-0 items-center gap-1.5 text-sm text-text-muted"
+		>
+			<LoaderCircle size={16} className="animate-spin" />
+			{dict.answerSending}
+		</span>
+	);
+	if (isQuiz && !row) {
+		return (
+			<button
+				type="button"
+				aria-pressed={card.selected}
+				aria-disabled={card.unavailable || undefined}
+				aria-busy={card.pending || undefined}
+				className={`option-card ${card.selected ? "selected" : ""} ${dimmed}`}
+				style={{
+					borderColor: choiceCardBorderColor({
+						selected: card.selected,
+						isQuiz,
+						color,
+					}),
+				}}
+				onClick={handleClick}
+				title={title}
+			>
+				<div className="flex items-center gap-3">
+					<div
+						className="w-4 h-4 rounded-sm flex-shrink-0"
+						style={{ background: color }}
+					/>
+					<span className="flex-1 text-left">{text}</span>
+					{sending}
+					{isMulti &&
+						(card.selected ? (
+							<SquareCheck size={18} className="flex-shrink-0 text-accent" />
+						) : (
+							<Square size={18} className="flex-shrink-0 text-text-dim" />
+						))}
+				</div>
+			</button>
+		);
+	}
+	// The participant's own choice; a card still being sent says so with its
+	// spinner instead.
+	const own = card.selected && !card.pending;
+	const mark = row ? choiceCardMarkFor(row, own) : null;
+	const frame = choiceVerdictFrame(mark);
+	return (
+		<button
+			type="button"
+			aria-pressed={card.selected}
+			aria-disabled={card.unavailable || undefined}
+			aria-busy={card.pending || undefined}
+			aria-describedby={row ? descriptionId : undefined}
+			// No accent wash on the own card: the accent border marks it, before
+			// the reveal and after it alike.
+			className={`option-card relative overflow-hidden ${dimmed}`}
+			style={
+				frame ?? {
+					borderColor: choiceCardBorderColor({
+						selected: card.selected,
+						isQuiz,
+						color,
+					}),
+				}
+			}
+			onClick={handleClick}
+			title={title}
+		>
+			{row && mark && (
+				<ChoiceFill share={row.share} background={choiceFillBackground(mark, color)} />
+			)}
+			<div className="relative flex items-center gap-3">
+				<ChoiceCardLead mark={mark} color={color} />
+				<span className="flex min-w-0 flex-1 flex-col text-left">
+					<span className={mark === "other" ? "text-text-muted" : undefined}>
+						{text}
+					</span>
+					{mark && <ChoiceCardLabel mark={mark} own={own} dict={dict} />}
+				</span>
+				{sending}
+				{row && <ChoiceShare share={row.share} dict={dict} />}
+				{isMulti && <ChoiceCheckBox ticked={card.selected} />}
+			</div>
+			{/* The result in words: the votes the card has no room for, the share
+			    and the marks. `hidden`, so it describes the card without joining
+			    its name. */}
+			{row && (
+				<span id={descriptionId} hidden>
+					{choiceCardDescription(row, own, dict)}
+				</span>
+			)}
+		</button>
+	);
 }
 
 /**
@@ -650,13 +1150,18 @@ function moveInOrder(order: string[], index: number, direction: -1 | 1) {
 export type ParticipantVoteTransport = {
 	/** Who is answering. A preview's id never leaves the browser. */
 	participantId: string;
-	/** Submit one answer; rejects with a message the surface may show. */
+	/**
+	 * Submit one answer; rejects with a message the surface may show. Resolves to
+	 * whatever the server answered, which the view reads through
+	 * `VoteReceiptSchema` (`heldChoiceSelection`); a transport with nothing to
+	 * report resolves to nothing.
+	 */
 	vote: (input: {
 		slideId: string;
 		value: string;
 		statementId?: string;
 		skip?: boolean;
-	}) => Promise<void>;
+	}) => Promise<unknown>;
 	/** Toggle this participant's upvote on an open-ended response (REQ025). */
 	upvoteResponse: (input: {
 		slideId: string;
@@ -684,13 +1189,12 @@ export function liveVoteTransport(
 ): ParticipantVoteTransport {
 	return {
 		participantId,
-		vote: async ({ slideId, value, statementId, skip }) => {
-			await api.vote(presentationId, slideId, value, participantId, {
+		vote: ({ slideId, value, statementId, skip }) =>
+			api.vote(presentationId, slideId, value, participantId, {
 				statementId,
 				skip,
 				pass,
-			});
-		},
+			}),
 		upvoteResponse: async ({ slideId, responseId }) => {
 			await api.voteOnResponse(
 				presentationId,
@@ -731,13 +1235,8 @@ export function readScorecardOnce(
 		.then((card) => {
 			if (stale) return;
 			apply.setScorecard(card);
-			const own = (card?.slides ?? []).find(
-				(entry: { slideId: string }) => entry.slideId === slideId,
-			);
-			// Whichever way the question was answered (REQ054 option id, REQ055
-			// typed text), the record of *having* answered is the same lock.
-			const submitted = own?.optionId ?? own?.answer ?? null;
-			if (own?.answered && submitted) {
+			const submitted = scorecardOwnAnswer(card, slideId);
+			if (submitted !== null) {
 				apply.setVoted((previous) =>
 					previous[slideId] === submitted
 						? previous
@@ -749,6 +1248,20 @@ export function readScorecardOnce(
 	return () => {
 		stale = true;
 	};
+}
+
+/**
+ * What the scorecard records this participant as having answered on one
+ * question, or `null` when it records no answer. Whichever way the question
+ * was answered (REQ054 option id, REQ055 typed text), the record of *having*
+ * answered is the same lock.
+ */
+export function scorecardOwnAnswer(card: any, slideId: string): string | null {
+	const own = (card?.slides ?? []).find(
+		(entry: { slideId: string }) => entry.slideId === slideId,
+	);
+	const submitted = own?.optionId ?? own?.answer ?? null;
+	return own?.answered && submitted ? submitted : null;
 }
 
 // ── What a phone draws ───────────────────────────────────────
@@ -767,6 +1280,70 @@ export function participantSlideKind(type: SlideType): ParticipantSlideKind {
 	return "content";
 }
 
+/**
+ * Whether the room's results are drawn under the answer controls, after a
+ * "Live results" rule, once the participant has answered.
+ *
+ * A multiple-choice slide is absent: its cards carry the result themselves
+ * (REQ010, REQ013 — `ChoiceReveal.tsx`), so a second chart under them would
+ * repeat it out of view. A quiz answered by picking an option (REQ054) is
+ * absent for the same reason; a quiz answered by typing (REQ055) has no cards
+ * and keeps the chart, with its own verdict above.
+ * A form slide is absent too (REQ061): its tally is per-field answer counts,
+ * which tells the person who just filled it in nothing they did not already
+ * know, and its submissions are never sent to a phone at all.
+ */
+export function drawsRoomResultsBelowControls(
+	slide: Pick<Slide, "type" | "quizAnswerMode">,
+): boolean {
+	const type = slide.type;
+	if (type === "quiz") return quizAnswerModeFor(slide) === "type";
+	return (
+		type === "open-text" ||
+		type === "word-cloud" ||
+		type === "scale" ||
+		type === "ranking" ||
+		type === "grid" ||
+		type === "points" ||
+		type === "guess-number" ||
+		type === "pin-image"
+	);
+}
+
+/**
+ * Whether an accepted answer raises the "Vote submitted!" toast. A
+ * multiple-choice vote does not: the accent border on the card says it is in,
+ * and the status region says it once (REQ013). Nor does an option quiz (REQ054,
+ * option C of concept round 4): the card's border and "Your answer is locked
+ * in" under the cards say it. A typed quiz (REQ055) keeps its toast.
+ */
+export function voteRaisesToast(slide: Pick<Slide, "type" | "quizAnswerMode">): boolean {
+	if (slide.type === "multiple-choice") return false;
+	if (slide.type === "quiz") return quizAnswerModeFor(slide) === "type";
+	return true;
+}
+
+/**
+ * Whether an option quiz (REQ054) draws the "Live results" block under its
+ * controls for its pending line alone: "12 answers in — they appear once the
+ * question is over." (`QuizAnswersPending`, REQ215). True while the tally in
+ * hand is still in its withheld shape. The block is drawn only where the quiz's
+ * result is ready (`quizResultReady`), so before the question is over that is a
+ * question with no running deadline that this participant has answered, as it
+ * was before the cards carried the result. Once the tally is published the
+ * cards carry it and the block is gone.
+ */
+export function drawsQuizAnswersPendingBelowControls(
+	slide: Pick<Slide, "type" | "quizAnswerMode">,
+	results: unknown,
+): boolean {
+	return (
+		slide.type === "quiz" &&
+		quizAnswerModeFor(slide) === "select" &&
+		quizResultWithheld(results)
+	);
+}
+
 export function ParticipantSlideView({
 	pres,
 	slide,
@@ -776,6 +1353,7 @@ export function ParticipantSlideView({
 	transport,
 	onError,
 	onDeckMovedOn,
+	initialScorecard = null,
 }: {
 	pres: Presentation;
 	slide: Slide;
@@ -796,8 +1374,18 @@ export function ParticipantSlideView({
 	 * taken is this component's, in the deck's language.
 	 */
 	onDeckMovedOn: () => void;
+	/**
+	 * A scorecard already in hand when the view mounts, drawn until the view's
+	 * own read of `transport.scorecard()` replaces it. The live page and the
+	 * preview pass none. The full-phone tests pass one: they render on the
+	 * server, which runs no effects, so the read never happens there.
+	 */
+	initialScorecard?: any;
 }) {
-	const [voted, setVoted] = useState<Record<string, string>>({});
+	const [voted, setVoted] = useState<Record<string, string>>(() => {
+		const submitted = scorecardOwnAnswer(initialScorecard, slide.id);
+		return submitted === null ? {} : { [slide.id]: submitted };
+	});
 	/**
 	 * Options currently selected on a multi-select choice slide (REQ014), keyed
 	 * by slide id. Single-select slides keep using `voted`, which holds the one
@@ -806,6 +1394,21 @@ export function ParticipantSlideView({
 	const [choiceSelections, setChoiceSelections] = useState<
 		Record<string, string[]>
 	>({});
+	/**
+	 * Slides on which the participant has finished an "all that apply" answer
+	 * with a correct option (REQ014, `choiceFinished`): "Fertig" tapped, or the
+	 * last accepted tick came while the presenter's reveal was still due. Kept
+	 * on this phone only: the server takes every tick as it comes, and a reload
+	 * opens the cards again.
+	 */
+	const [choiceFinishedHere, setChoiceFinishedHere] = useState<
+		Record<string, boolean>
+	>({});
+	/** Where focus goes once "Fertig" is tapped: the lock line and the solution. */
+	const choiceOutcomeRef = useRef<HTMLDivElement | null>(null);
+	/** The ids the "Fertig" button is described by. */
+	const choiceFinishHintId = useId();
+	const choiceMultiHintId = useId();
 	/**
 	 * Per-slide submission counts for WC/OE with `maxResponses > 1` (REQ022/26).
 	 * Key is slide.id, value is the number of responses the user has sent.
@@ -886,7 +1489,7 @@ export function ParticipantSlideView({
 	 * theirs alone: the room's results payload reports quiz scores without naming
 	 * anyone, so this is the only place a participant sees their own.
 	 */
-	const [scorecard, setScorecard] = useState<any>(null);
+	const [scorecard, setScorecard] = useState<any>(initialScorecard);
 	const [inputValue, setInputValue] = useState("");
 	const textInputRef = useRef<HTMLInputElement | null>(null);
 	const [scaleValue, setScaleValue] = useState(3);
@@ -905,6 +1508,8 @@ export function ParticipantSlideView({
 	const [refusal, setRefusal] = useState<StoredRefusal | null>(null);
 	/** What names the answer controls: the question above them (REQ221). */
 	const questionHeadingId = useId();
+	/** Prefix of the ids a choice card's result description is referenced by. */
+	const choiceCardIdPrefix = useId();
 	const { addToast } = useToast();
 
 	const t = getDict(pres.language);
@@ -1166,7 +1771,7 @@ export function ParticipantSlideView({
 					[slide.id]: (prev[slide.id] ?? 0) + 1,
 				}));
 			}
-			addToast(t.voteSubmitted, "success");
+			if (voteRaisesToast(slide)) addToast(t.voteSubmitted, "success");
 		} catch (voteError: unknown) {
 			reportSubmissionFailure(voteError);
 		} finally {
@@ -1179,8 +1784,9 @@ export function ParticipantSlideView({
 	 *
 	 * Single choice keeps the existing path: one submission replaces the last.
 	 * Multi-select (REQ014) sends the same endpoint one option at a time — the
-	 * server toggles a selection it already holds — and mirrors the result
-	 * locally so the cards reflect what the server now stores. The cap is
+	 * server toggles a selection it already holds — and takes the selection the
+	 * server answers with (`heldChoiceSelection`), so the cards show what the
+	 * server now stores even after a reload emptied this phone's copy. The cap is
 	 * enforced server-side; the UI disables what would exceed it rather than
 	 * letting a doomed request go out.
 	 */
@@ -1200,15 +1806,25 @@ export function ParticipantSlideView({
 			return;
 		}
 		const current = choiceSelections[slide.id] ?? [];
-		const next = current.includes(optionId)
-			? current.filter((id) => id !== optionId)
-			: [...current, optionId];
 
 		setRefusal(null);
 		setSubmitting(true);
 		try {
-			await transport.vote({ slideId: slide.id, value: optionId });
+			const receipt = await transport.vote({
+				slideId: slide.id,
+				value: optionId,
+			});
+			const next = heldChoiceSelection(current, optionId, receipt);
 			setChoiceSelections((prev) => ({ ...prev, [slide.id]: next }));
+			const finishedAtReveal = tickFinishesAtReveal({
+				tallyVisible: resultsVisibleHere,
+				resultsPrivate:
+					effectiveResultsVisibility(
+						slide.resultsVisibility,
+						pres.resultsVisibility,
+					) === "private",
+			});
+			setChoiceFinishedHere((prev) => ({ ...prev, [slide.id]: finishedAtReveal }));
 			// `voted` drives the results gate below and survey completeness: a
 			// participant has answered while at least one selection stands.
 			setVoted((prev) => {
@@ -1217,9 +1833,9 @@ export function ParticipantSlideView({
 				else delete updated[slide.id];
 				return updated;
 			});
-			if (next.length > current.length) {
-				addToast(t.voteSubmitted, "success");
-			}
+			// No toast: only a multiple-choice slide selects more than one option
+			// (a quiz is always single choice), and its tick and accent border say
+			// the selection is in (REQ013).
 		} catch (voteError: unknown) {
 			reportSubmissionFailure(voteError);
 		} finally {
@@ -1658,24 +2274,65 @@ export function ParticipantSlideView({
 									: [];
 							const capReached =
 								isMulti && limit > 0 && selected.length >= limit;
+							// REQ014 — an "all that apply" slide with a correct option
+							// shows its result once the participant taps "Fertig" (or the
+							// presenter's reveal ends an answer ticked before it), and the
+							// cards lock on this phone from then on.
+							const needsFinish = choiceNeedsFinish(slide);
+							const finished = choiceFinished({
+								needsFinish,
+								answered: hasVoted,
+								finishedHere: choiceFinishedHere[slide.id] === true,
+							});
+							const finishLocked =
+								needsFinish && finished && resultsVisibleHere;
+							const finishOffered =
+								needsFinish && !finished && resultsVisibleHere;
+							// REQ010/REQ013 — the cards carry the room's result once it
+							// may be shown, through the same gates as every other result
+							// here. A quiz (REQ054) reads the gates of its own verdict:
+							// the question over and the reveal setting allowing it.
+							const reveal = isQuizSlide
+								? quizChoiceRevealStageFor({
+										resultReady: quizResultReady,
+										surveyComplete: allSlidesAnswered,
+										results,
+										options: slide.options ?? [],
+										ownIds: selected,
+									})
+								: choiceRevealStageFor({
+										answered: hasVoted,
+										finished,
+										tallyVisible: resultsVisibleHere,
+										resultsPrivate:
+											effectiveResultsVisibility(
+												slide.resultsVisibility,
+												pres.resultsVisibility,
+											) === "private",
+										surveyComplete: allSlidesAnswered,
+										results,
+										options: slide.options ?? [],
+										ownIds: selected,
+									});
+							const revealed = reveal?.kind === "revealed" ? reveal.reveal : null;
 							return (
 								<div className="w-full space-y-3">
+									{/* REQ054, option C of concept round 4: the countdown,
+									    then the verdict and its points, in one slot of one
+									    fixed height, so the cards do not move. */}
 									{isQuizSlide && (
-										<QuizTimer
+										<QuizSlot
 											countdown={quizCountdown}
-											label={t.quizSecondsLeft}
-											spokenLabel={t.quizSecondsLeftSpoken}
-											expiredLabel={t.quizTimesUp}
-											className="mb-5"
+											result={ownQuizResult}
+											dict={t}
 										/>
 									)}
 									{isMulti && (
-										<p className="text-sm text-text-muted text-center">
-											{limit === 0
-												? "Select all that apply"
-												: `Select up to ${limit} options`}
-											{selected.length > 0 &&
-												` · ${selected.length} selected`}
+										<p
+											id={choiceMultiHintId}
+											className="text-sm text-text-muted text-center"
+										>
+											{choiceMultiHint({ limit, selectedCount: selected.length, dict: t })}
 										</p>
 									)}
 									{slide.options?.map((opt, i) => {
@@ -1689,89 +2346,125 @@ export function ParticipantSlideView({
 											pendingOptionId,
 											submitting,
 											blockedByCap,
-											locked: quizLockReason !== null,
+											locked: quizLockReason !== null || finishLocked,
+											carriesResult: revealed?.rows.has(opt.id) ?? false,
 										});
 										return (
-											<button
+											<ChoiceOptionCard
 												key={opt.id}
-												type="button"
-												aria-pressed={card.selected}
-												// Unavailable is said, not enforced by `disabled`: a
-												// disabled button gives up focus, and the card just
-												// pressed would drop the participant onto the page
-												// (REQ221). The click is guarded instead.
-												aria-disabled={card.unavailable || undefined}
-												aria-busy={card.pending || undefined}
-												className={`option-card ${card.selected ? "selected" : ""} ${
-													card.dimmed ? "opacity-50" : ""
-												}`}
-												style={{
-													borderColor: card.selected
-														? POLL_COLORS[i % POLL_COLORS.length]
-														: undefined,
-												}}
-												onClick={() => {
-													if (card.unavailable) return;
-													handleChoiceSelect(opt.id);
-												}}
+												text={opt.text}
+												color={POLL_COLORS[i % POLL_COLORS.length]}
+												card={card}
+												isMulti={isMulti}
+												isQuiz={isQuizSlide}
+												// This option's result, once the card carries it.
+												row={revealed?.rows.get(opt.id) ?? null}
+												descriptionId={`${choiceCardIdPrefix}-${opt.id}`}
 												title={
-													blockedByCap
-														? `You can select at most ${limit} options — deselect one first`
-														: (quizLockReason ?? undefined)
+													finishLocked
+														? t.quizAnswerLocked
+														: blockedByCap
+															? `You can select at most ${limit} options — deselect one first`
+															: (quizLockReason ?? undefined)
 												}
-											>
-												<div className="flex items-center gap-3">
-													<div
-														className="w-4 h-4 rounded-sm flex-shrink-0"
-														style={{
-															background:
-																POLL_COLORS[i % POLL_COLORS.length],
-														}}
-													/>
-													<span className="flex-1 text-left">
-														{opt.text}
-													</span>
-													{/* The answer on its way (REQ224) — on the card it
-													    belongs to, and spoken by the status below. */}
-													{card.pending && (
-														<span
-															aria-hidden="true"
-															className="flex flex-shrink-0 items-center gap-1.5 text-sm text-text-muted"
-														>
-															<LoaderCircle size={16} className="animate-spin" />
-															{t.answerSending}
-														</span>
-													)}
-													{isMulti &&
-														(card.selected ? (
-															<SquareCheck
-																size={18}
-																className="flex-shrink-0 text-accent"
-															/>
-														) : (
-															<Square
-																size={18}
-																className="flex-shrink-0 text-text-dim"
-															/>
-														))}
-												</div>
-											</button>
+												dict={t}
+												onSelect={() => handleChoiceSelect(opt.id)}
+											/>
 										);
 									})}
+									{finishOffered && (
+										<ChoiceFinishButton
+											available={selected.length > 0 && !submitting}
+											hintId={choiceFinishHintId}
+											reasonId={choiceMultiHintId}
+											dict={t}
+											onFinish={() => {
+												setChoiceFinishedHere((prev) => ({
+													...prev,
+													[slide.id]: true,
+												}));
+												// The button leaves with the tap, so focus moves
+												// to what replaces it: the lock line and the
+												// solution under it.
+												requestAnimationFrame(() =>
+													choiceOutcomeRef.current?.focus(),
+												);
+											}}
+										/>
+									)}
 									{/* The unavailable cards' reason, spelled out rather
 									    than left to a tooltip a touch device never shows,
 									    and announced with the verdict once it is in. */}
 									<AnswerStatus
-										message={answerStatusMessage}
+										message={
+											// Once an option quiz's verdict is out, the slot
+											// above the cards says how it went, and the lock
+											// line has nothing left to explain.
+											isQuizSlide && ownQuizResult
+												? null
+												: (answerStatusMessage ??
+													(reveal ? choiceWithheldMessage(reveal, t) : null))
+										}
 										// A single choice draws its sending state on the card.
 										spokenOnly={pendingOptionId !== null}
 									>
-										<QuizVerdict
-											result={ownQuizResult}
-											scorecard={scorecard}
-											dict={t}
-										/>
+										{isQuizSlide ? (
+											// Said once when the verdict arrives: verdict,
+											// points, the own choice and the solution.
+											ownQuizResult && (
+												<p className="sr-only">
+													{quizRevealAnnouncement(ownQuizResult, revealed, t)}
+												</p>
+											)
+										) : (
+											// Said once when the result arrives: the own choice
+											// and the solution, no verdict, no count.
+											revealed && (
+												<p className="sr-only">
+													{choiceRevealAnnouncement(revealed, t, finishLocked)}
+												</p>
+											)
+										)}
 									</AnswerStatus>
+									{/* After "Fertig" (REQ014): the lock and the solution,
+									    focused when the button leaves. The lock line is
+									    outside the live region because the announcement
+									    above already ends with it. */}
+									<div ref={choiceOutcomeRef} tabIndex={-1}>
+										{finishLocked && (
+											<p className="text-center text-sm text-text-muted">
+												{t.quizAnswerLocked}
+											</p>
+										)}
+										{/* A quiz's status line holds its lock reason, so a
+										    survey's "answer every slide first" gets its own
+										    line, where the chart under the controls drew it. */}
+										{isQuizSlide && reveal.kind === "withheld" && (
+											<p className="text-center text-sm text-text-muted">
+												{choiceWithheldMessage(reveal, t)}
+											</p>
+										)}
+										{/* An option quiz (REQ054, option C of concept
+										    round 4) draws no solution sentence: the ring or
+										    the green card names the answer. Under its cards
+										    stand the running total and how the room did. */}
+										{isQuizSlide ? (
+											<div className="text-center">
+												{ownQuizResult && (
+													<QuizTotalScore scorecard={scorecard} dict={t} />
+												)}
+												{revealed && (
+													<QuizScoreNote
+														scoring={readChoiceTally(results).scoring}
+														labels={resultLabels}
+														className="mt-1.5"
+													/>
+												)}
+											</div>
+										) : (
+											revealed && <ChoiceRevealSummary reveal={revealed} dict={t} />
+										)}
+									</div>
 								</div>
 							);
 						})()
@@ -2928,7 +3621,12 @@ export function ParticipantSlideView({
 													})()
 													: null}
 
-				{/* Show results after voting (for multiple-choice / quiz / scale).
+				{/* Show results after voting, on the slide types that draw them
+		    under their controls (`drawsRoomResultsBelowControls`) — not on a
+		    multiple-choice slide or a quiz answered by picking an option,
+		    whose cards carry the result themselves. An option quiz draws
+		    here only its pending line, while its tally is withheld
+		    (`drawsQuizAnswersPendingBelowControls`).
 		    Nothing is drawn here under a mode that never publishes a tally
 		    (REQ017) or has not published this one yet (REQ016) — and under
 		    those modes nothing was sent either, so there is nothing to draw.
@@ -2959,25 +3657,15 @@ export function ParticipantSlideView({
 						(slide.gridItems ?? []).every(
 							(item) => `${slide.id}:${item.id}` in statementVotes,
 						))) &&
-					// A form slide is deliberately absent from this list (REQ061): its
-					// tally is per-field answer counts, which tells the person who just
-					// filled it in nothing they did not already know, and its
-					// submissions are never sent to a phone at all.
-					(slide.type === "multiple-choice" ||
-						slide.type === "quiz" ||
-						slide.type === "open-text" ||
-						slide.type === "word-cloud" ||
-						slide.type === "scale" ||
-						slide.type === "ranking" ||
-						slide.type === "grid" ||
-						slide.type === "points" ||
-						slide.type === "guess-number" ||
-						slide.type === "pin-image") &&
+					(drawsRoomResultsBelowControls(slide) ||
+						drawsQuizAnswersPendingBelowControls(slide, results)) &&
 					(() => {
 						if (!resultsReadyHere) return null;
 
-						// Survey mode: show a hint until all slides are answered
+						// Survey mode: show a hint until all slides are answered.
+						// An option quiz says it under its cards already.
 						if (!allSlidesAnswered) {
+							if (!drawsRoomResultsBelowControls(slide)) return null;
 							return (
 								<div className="w-full mt-8 pt-6 border-t border-border text-center">
 									<p className="text-sm text-text-muted">

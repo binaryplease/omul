@@ -7870,6 +7870,20 @@ export const VoteSchema = z.object({
 
 export type Vote = z.infer<typeof VoteSchema>;
 
+/**
+ * What an accepted vote answers with, as far as a phone reads it. On a
+ * `multiple-choice` slide `selection` is the option ids the participant holds
+ * there once the vote is written (REQ014): the server toggles a multi-select
+ * option against the rows it holds, so the phone takes its ticks from here
+ * rather than from its own copy, which a reload empties. `null` on every other
+ * slide type, and from a transport that sends nothing (the preview, REQ104).
+ */
+export const VoteReceiptSchema = z.object({
+	selection: z.array(z.string()).nullable().default(null),
+});
+
+export type VoteReceipt = z.infer<typeof VoteReceiptSchema>;
+
 // ── Response vote schema (REQ025) ─────────────────────────────
 
 /** A participant upvoting a submitted open-ended response. */

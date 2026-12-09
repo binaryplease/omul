@@ -326,6 +326,12 @@ export type { LegalLinks } from "../server/legal-links";
 export { type InstanceAccess, InstanceAccessSchema } from "../server/schemas";
 
 /**
+ * What an accepted vote answers with, as a phone reads it: on a choice slide
+ * the selection the participant holds once it is written (REQ014).
+ */
+export { type VoteReceipt, VoteReceiptSchema } from "../server/schemas";
+
+/**
  * Where this instance's product website has its home (REQ200), as
  * `GET /api/website` reports it. Type-only for the same reason.
  */
