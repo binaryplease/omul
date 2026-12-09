@@ -29,8 +29,10 @@ import { ApiError } from "../api";
 import { getDict } from "../i18n";
 import { createAppStore } from "../store/store";
 import type { Presentation, Slide } from "../types";
+import { reportingSignInRefusals } from "../pages/ParticipantPage";
 import {
 	choiceCardState,
+	heldChoiceSelection,
 	liveVoteTransport,
 	ownQuizResultFor,
 	ParticipantSlideView,
@@ -135,6 +137,29 @@ function phone(slide: Slide, pres: Presentation, results: unknown) {
 	);
 }
 
+/**
+ * The result of an option quiz is out on this phone (REQ054, option C of
+ * concept round 4): the cards carry the fill and the solution's mark, the
+ * room's score line is under them, no solution sentence is drawn, and the
+ * "Live results" chart under the controls is not drawn.
+ */
+function expectResultInCards(markup: string) {
+	expect(markup).toContain("data-choice-fill");
+	expect(markup).toContain('data-choice-badge="correct-ring"');
+	expect(markup).toContain("answered correctly");
+	expect(markup).not.toContain("data-choice-summary");
+	expect(markup).not.toContain("Correct answer:");
+	expect(markup).not.toContain("Live results");
+}
+
+/** Nothing of the room's answers or the solution is on this phone. */
+function expectNoResult(markup: string) {
+	expect(markup).not.toContain("Live results");
+	expect(markup).not.toContain("data-choice-fill");
+	expect(markup).not.toContain("data-choice-badge");
+	expect(markup).not.toContain("data-choice-summary");
+}
+
 /** Half a second past the deadline: "Time's up", but still inside the grace. */
 const IN_GRACE = TIME_LIMIT_SECONDS * 1000 + 500;
 /** Past the deadline and its grace. */
@@ -159,9 +184,7 @@ describe("a participant's phone when a quiz question ends (REQ216)", () => {
 
 	test("once the window and its grace are over, the room's results and the key appear", () => {
 		const markup = phone(SELECT_QUIZ, liveDeck(SELECT_QUIZ, OVER), SELECT_TALLY_OVER);
-		expect(markup).toContain("Live results");
-		expect(markup).toContain("correct</span>");
-		expect(markup).toContain("answered correctly");
+		expectResultInCards(markup);
 	});
 
 	test("closing the question to answers ends it with time still on the clock", () => {
@@ -173,8 +196,7 @@ describe("a participant's phone when a quiz question ends (REQ216)", () => {
 			}),
 			SELECT_TALLY_OVER,
 		);
-		expect(markup).toContain("Live results");
-		expect(markup).toContain("correct</span>");
+		expectResultInCards(markup);
 	});
 
 	test("a question closed before it opened is not over (REQ216)", () => {
@@ -188,7 +210,7 @@ describe("a participant's phone when a quiz question ends (REQ216)", () => {
 			}),
 			SELECT_TALLY_OVER,
 		);
-		expect(markup).not.toContain("Live results");
+		expectNoResult(markup);
 	});
 
 	test("while the window is open, nothing of the room's answers is drawn", () => {
@@ -198,7 +220,7 @@ describe("a participant's phone when a quiz question ends (REQ216)", () => {
 			SELECT_TALLY_OVER,
 		);
 		expect(markup).toContain("s left");
-		expect(markup).not.toContain("Live results");
+		expectNoResult(markup);
 	});
 
 	test("On click still waits for the presenter's reveal", () => {
@@ -207,8 +229,7 @@ describe("a participant's phone when a quiz question ends (REQ216)", () => {
 			liveDeck(SELECT_QUIZ, OVER, { resultsVisibility: "on-click" }),
 			SELECT_TALLY_OVER,
 		);
-		expect(markup).not.toContain("Live results");
-		expect(markup).not.toContain("correct</span>");
+		expectNoResult(markup);
 	});
 
 	test("and shows them once the presenter has revealed", () => {
@@ -220,8 +241,7 @@ describe("a participant's phone when a quiz question ends (REQ216)", () => {
 			}),
 			SELECT_TALLY_OVER,
 		);
-		expect(markup).toContain("Live results");
-		expect(markup).toContain("correct</span>");
+		expectResultInCards(markup);
 	});
 });
 
@@ -577,15 +597,12 @@ describe("a connected phone after the presenter edits and saves the deck (REQ229
 		// so neither the room's results nor the solution is on this screen.
 		const markup = onScreen(store, SELECT_TALLY_OVER);
 		expect(markup).toContain("Time&#x27;s up");
-		expect(markup).not.toContain("Live results");
-		expect(markup).not.toContain("correct</span>");
-		expect(markup).not.toContain("answered correctly");
+		expectNoResult(markup);
 
 		// And the reveal still brings them, without a reload.
 		store.getState().applyRevealed({ slideId: "q1", revealed: true });
 		const revealed = onScreen(store, SELECT_TALLY_OVER);
-		expect(revealed).toContain("Live results");
-		expect(revealed).toContain("correct</span>");
+		expectResultInCards(revealed);
 	});
 
 	test("a slide moved to the front is the one shown when its question starts", () => {
@@ -1098,5 +1115,61 @@ describe("an answer the deck moved on under keeps the participant in the deck (R
 		expect(source).toContain("movedOn: reportMovedOn,");
 		const page = readFileSync(join(import.meta.dir, "..", "pages", "ParticipantPage.tsx"), "utf8");
 		expect(page).toContain("onDeckMovedOn={() => catchUpWithRoom(code)}");
+	});
+});
+
+describe("a multi-select phone shows the selection the server counts (REQ014)", () => {
+	const realFetch = globalThis.fetch;
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+	});
+
+	/** The vote route answering as the server does: the row and `selection`. */
+	function voteRouteHolds(selection: string[]) {
+		globalThis.fetch = (async () =>
+			new Response(
+				JSON.stringify({
+					id: "vote-1",
+					slideId: "primes",
+					value: "9",
+					participantId: "phone",
+					selection,
+				}),
+				{ status: 200, headers: { "Content-Type": "application/json" } },
+			)) as unknown as typeof fetch;
+	}
+
+	test("after a reload, a tap on an option the server holds shows it as no longer held", async () => {
+		// Staging, participant D: the server holds D={9}; the reload empties the
+		// phone's copy; D taps 9 and the server deselects it. The phone showed 9
+		// ticked and "deine Wahl" beside a tally that no longer counted it.
+		voteRouteHolds([]);
+		const transport = reportingSignInRefusals(
+			liveVoteTransport("deck", "phone"),
+			() => {},
+		);
+		const receipt = await transport.vote({ slideId: "primes", value: "9" });
+		expect(heldChoiceSelection([], "9", receipt)).toEqual([]);
+	});
+
+	test("the ticks are the server's after any answer, whatever the phone held", async () => {
+		// Several taps sent before the first answer returned each worked from the
+		// same stale copy; the answer carries what the server holds after it.
+		voteRouteHolds(["2", "4", "7"]);
+		const receipt = await liveVoteTransport("deck", "phone").vote({
+			slideId: "primes",
+			value: "4",
+		});
+		expect(heldChoiceSelection(["7"], "4", receipt)).toEqual(["2", "4", "7"]);
+	});
+
+	test("a transport that names no selection toggles locally (the preview, REQ104)", () => {
+		expect(heldChoiceSelection(["2"], "7", undefined)).toEqual(["2", "7"]);
+		expect(heldChoiceSelection(["2", "7"], "7", undefined)).toEqual(["2"]);
+		// An answer from another slide type carries no selection either.
+		expect(heldChoiceSelection(["2"], "7", { id: "vote-1" })).toEqual([
+			"2",
+			"7",
+		]);
 	});
 });

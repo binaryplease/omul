@@ -81,6 +81,7 @@ import {
 	slideHasResults,
 	steppedSlideIndex,
 } from "../types";
+import { centringHoldKeyFor, useHeldCentring } from "../held-centring";
 
 /**
  * What the participant error screen says, and where its button leads (REQ236).
@@ -268,9 +269,11 @@ export function reportingSignInRefusals(
 	transport: ParticipantVoteTransport,
 	report: (refused: ParticipantSignInRefusalCode) => void,
 ): ParticipantVoteTransport {
-	const watched = async (sent: Promise<void>) => {
+	// What the server answered passes through: the slide view reads the
+	// selection a choice vote answers with (REQ014, `heldChoiceSelection`).
+	const watched = async <Answer,>(sent: Promise<Answer>): Promise<Answer> => {
 		try {
-			await sent;
+			return await sent;
 		} catch (thrown) {
 			const refused = signInRefusalOf(thrown);
 			if (refused) report(refused);
@@ -791,6 +794,13 @@ export function ParticipantPage({
 	const accountDialogLanguage = resolveInterfaceLanguage("auto", [
 		resolveLang(pres?.language ?? browserLanguage()),
 	]);
+	/**
+	 * An option quiz (REQ054) holds its column where it first settled, so the
+	 * question and the cards stay put when the window closes and the result
+	 * changes the column's height (`held-centring.ts`).
+	 */
+	const heldCentring = useHeldCentring(centringHoldKeyFor(activeSlide));
+
 	const themed = (screen: React.ReactNode) => (
 		<DeckThemeScope deck={pres}>
 			<div lang={pres?.language || undefined} className="contents">
@@ -1041,7 +1051,11 @@ export function ParticipantPage({
 		   *is* the screen, so a canvas this slide recoloured has to reach the room
 		   behind it too. Generates no box, so this changes no layout. */
 		<SlideAppearanceScope deck={pres} slide={activeSlide}>
-			<div className="participant-view bg-void bg-noise">
+			<div
+				ref={heldCentring.viewRef}
+				className="participant-view bg-void bg-noise"
+				style={heldCentring.viewStyle}
+			>
 				{activeSlide && <SlideBackground slide={activeSlide} />}
 				{/* The room's reactions, over the whole screen (REQ077) — including this
 				    participant's own, which arrive by the same broadcast as everybody
@@ -1053,6 +1067,7 @@ export function ParticipantPage({
 					<AppMenu speaksDeckLanguage language={pres.language} />
 				</div>
 				<div
+					ref={heldCentring.columnRef}
 					className={`relative z-10 w-full ${
 						activeSlide?.type === "open-text" ? "max-w-4xl" : "max-w-lg"
 					} flex flex-col items-center`}

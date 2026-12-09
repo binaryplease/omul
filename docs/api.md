@@ -2359,6 +2359,14 @@ rules of its own — one final answer, inside a time window — described under
   option the participant already holds **deselects** it (the same endpoint drives
   both halves of a checkbox); a submission past the cap returns 400.
 
+On a `multiple-choice` slide an accepted vote answers with `selection`: the
+option ids the participant holds on the slide in this pass once the vote is
+written — `[value]` on single choice, the remaining or extended set on
+multi-select. The phone takes its ticks from it (`VoteReceiptSchema`) rather
+than toggling its own copy, because that copy starts empty on every page load
+while the server's rows stay: after a reload, a tap on an option the server held
+was a deselect here and a tick on the phone.
+
 The results payload for a choice slide carries both denominators, because with
 multi-select they diverge:
 

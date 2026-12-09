@@ -3142,6 +3142,15 @@ export async function submitVote(
 					}),
 					pass,
 				);
+				// Every accepted submission answers with `selection`: the option ids
+				// this participant holds on the slide once the write is done. The
+				// phone mirrors it rather than working the toggle out from its own
+				// copy, which a reload empties while these rows stay — a tap on an
+				// option the server held then read as "tick" on the phone and as
+				// "deselect" here, and the phone showed a vote nobody counted.
+				const held = existing.map(
+					(existingVote) => existingVote.value as string,
+				);
 
 				if (limit === 1) {
 					if (existing.length > 0) {
@@ -3152,7 +3161,7 @@ export async function submitVote(
 						for (const extra of existing.slice(1)) {
 							await votes.remove(extra.id as string);
 						}
-						return existing[0];
+						return { ...existing[0], selection: [value] };
 					}
 				} else {
 					const alreadySelected = existing.find(
@@ -3160,12 +3169,15 @@ export async function submitVote(
 					);
 					if (alreadySelected) {
 						await votes.remove(alreadySelected.id as string);
-						return alreadySelected;
+						return {
+							...alreadySelected,
+							selection: held.filter((heldValue) => heldValue !== value),
+						};
 					}
 					if (limit > 0 && existing.length >= limit) return null;
 				}
 
-				return votes.insert({
+				const inserted = await votes.insert({
 					presentationId,
 					slideId,
 					value,
@@ -3173,6 +3185,7 @@ export async function submitVote(
 					pass,
 					createdAt: new Date().toISOString(),
 				});
+				return { ...inserted, selection: [...held, value] };
 			},
 		);
 		// The cap refused this selection: nothing changed, so nothing is broadcast.

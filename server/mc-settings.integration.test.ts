@@ -271,6 +271,67 @@ describe("Multiple Choice settings integration", () => {
 		expect(countFor(payload, "b")).toBe(1);
 	});
 
+	test("every accepted choice vote answers with the selection the participant now holds (REQ014)", async () => {
+		// The staging reproduction: a phone reloads and its own copy of the
+		// selection is empty, while the server still holds the participant's
+		// option. A tap on that option is a deselect here; the phone used to
+		// count it as a tick and showed "your choice" on a vote nobody counted.
+		// The answer names the result, so the phone can show what is counted.
+		const pres = await createAndStart([mcSlide({ mcMaxSelections: 0 })]);
+		await vote(pres.id, { slideId: "mc", value: "a", participantId: "p2" });
+		const ticked = await vote(pres.id, {
+			slideId: "mc",
+			value: "b",
+			participantId: "p1",
+		});
+		expect(ticked.status).toBe(200);
+		expect((await ticked.json()).selection).toEqual(["b"]);
+		const another = await vote(pres.id, {
+			slideId: "mc",
+			value: "c",
+			participantId: "p1",
+		});
+		expect((await another.json()).selection).toEqual(["b", "c"]);
+
+		// After the reload: the phone holds nothing and taps "b" again.
+		const afterReload = await vote(pres.id, {
+			slideId: "mc",
+			value: "b",
+			participantId: "p1",
+		});
+		expect(afterReload.status).toBe(200);
+		expect((await afterReload.json()).selection).toEqual(["c"]);
+		const tally = await results(pres.id, "mc");
+		expect(countFor(tally, "b")).toBe(0);
+		expect(countFor(tally, "c")).toBe(1);
+		expect(tally.respondentCount).toBe(2);
+
+		// Tapping it once more puts it back, and the answer says so.
+		const again = await vote(pres.id, {
+			slideId: "mc",
+			value: "b",
+			participantId: "p1",
+		});
+		expect((await again.json()).selection).toEqual(["c", "b"]);
+		expect(countFor(await results(pres.id, "mc"), "b")).toBe(1);
+	});
+
+	test("a single-choice vote answers with the one option it now holds (REQ014)", async () => {
+		const pres = await createAndStart([mcSlide()]);
+		const first = await vote(pres.id, {
+			slideId: "mc",
+			value: "a",
+			participantId: "p1",
+		});
+		expect((await first.json()).selection).toEqual(["a"]);
+		const changed = await vote(pres.id, {
+			slideId: "mc",
+			value: "c",
+			participantId: "p1",
+		});
+		expect((await changed.json()).selection).toEqual(["c"]);
+	});
+
 	test("a selection past the cap is rejected server-side (REQ014)", async () => {
 		const pres = await createAndStart([mcSlide({ mcMaxSelections: 2 })]);
 		expect(

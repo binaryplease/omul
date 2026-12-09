@@ -103,6 +103,17 @@
 	--color-error: #f87171;
 	--color-info: #60a5fa;
 
+	/* A revealed multiple-choice card on the phone (REQ013, variant D2 of the
+	   round-3 concept): the fill of the own correct choice, of the own
+	   wrong choice, and of every other card on a slide with a correct option;
+	   and the glyph colour inside a filled success or error circle. Values as
+	   the concept gives them, one set per scheme. */
+	--color-success-fill: #173a2f;
+	--color-error-fill: #3f1d1f;
+	--color-neutral-fill: #2c2c33;
+	--color-on-success: #09090b;
+	--color-on-error: #09090b;
+
 	/* Poll option colors. The first series is the accent itself — a bar fill is
 	   the measured thing the accent is for (REQ166) — so it follows the scheme
 	   rather than holding a second copy of the value. */
@@ -191,6 +202,11 @@
 	--color-success: #065f46;
 	--color-warning: #8a4200;
 	--color-error: #a51b1b;
+	--color-success-fill: #d5f0e4;
+	--color-error-fill: #f9dede;
+	--color-neutral-fill: #e2e2e6;
+	--color-on-success: #ffffff;
+	--color-on-error: #ffffff;
 
 	/* Heavy emphasis is the ink here, not the accent (REQ166): paper on ink
 	   measures 19.06:1. */
@@ -231,6 +247,11 @@
 		--color-success: #34d399;
 		--color-warning: #fbbf24;
 		--color-error: #f87171;
+		--color-success-fill: #173a2f;
+		--color-error-fill: #3f1d1f;
+		--color-neutral-fill: #2c2c33;
+		--color-on-success: #09090b;
+		--color-on-error: #09090b;
 
 		--color-primary: var(--color-accent);
 		--color-primary-hover: var(--color-accent-hover);
@@ -562,6 +583,75 @@ body {
 		100% {
 			opacity: 0;
 		}
+	}
+}
+
+/* ── A choice card's own result (REQ010, REQ013) ─────────── */
+
+/* How much of the option colour the fill mixes into the card surface on a
+   slide with no correct option (`choiceFillBackground` in `ChoiceReveal.tsx`):
+   30% on dark, 24% on light. Text on the fill stays `--color-text`, which
+   clears 7.4:1 on every option colour at these shares. A slide with a correct
+   option fills in `--color-success-fill`, `--color-error-fill` and
+   `--color-neutral-fill` instead. The fill is a faint step from the card; the
+   percentage on the card carries the number. */
+:root {
+	--choice-fill-share: 30%;
+}
+
+:root.light,
+:root.auto {
+	--choice-fill-share: 24%;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root.auto {
+		--choice-fill-share: 30%;
+	}
+}
+
+/* Grows from the left when the result arrives and follows the tally as votes
+   land, on the bar charts' curve. Under reduced motion it is drawn in place. */
+.choice-fill {
+	transform-origin: left;
+	transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+	animation: choice-fill-grow 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes choice-fill-grow {
+	from {
+		transform: scaleX(0);
+	}
+	to {
+		transform: scaleX(1);
+	}
+}
+
+/* The check or cross of a revealed card's mark scales in once when the result
+   arrives. */
+.choice-badge {
+	animation: choice-badge-pop 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes choice-badge-pop {
+	from {
+		transform: scale(0.92);
+		opacity: 0;
+	}
+	to {
+		transform: scale(1);
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.choice-fill {
+		transition: none;
+		animation: none;
+	}
+
+	.choice-badge {
+		animation: none;
 	}
 }
 

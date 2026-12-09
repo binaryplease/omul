@@ -259,6 +259,35 @@ export type Dict = {
 	resultsFromParticipants: PluralForms;
 	resultsCorrectMark: string;
 	resultsCorrectAnswer: string;
+	/**
+	 * A multiple-choice card that carries its own result on the phone (REQ010,
+	 * REQ013): the mark on the participant's own option, the screen-reader
+	 * sentence naming it, the solution line under the cards, chosen by whether
+	 * one option or several are correct, with `{answers}` filled, and the note
+	 * under an "all that apply" slide (REQ014).
+	 */
+	choiceYourChoice: string;
+	choiceYourChoiceSpoken: string;
+	choiceSolution: PluralForms;
+	choiceMultiShareNote: string;
+	/**
+	 * The words a revealed multiple-choice card draws under its option text
+	 * (REQ013, variant D2): "Correct" on a correct option, joined with
+	 * `choiceYourChoice` on the own correct one; "Your choice" alone on the own
+	 * wrong one and on the own choice of a slide with no correct option. The
+	 * screen-reader word for the own wrong choice, beside `resultsCorrectAnswer`.
+	 * And the count after the "all that apply" hint, "{count} selected" (REQ014).
+	 */
+	choiceCorrectLabel: string;
+	choiceYourChoiceLabel: string;
+	choiceWrongAnswer: string;
+	choiceSelectedCount: PluralForms;
+	/**
+	 * The button under an "all that apply" slide with a correct option that
+	 * ends the answer on the phone (REQ014), and the hint under it.
+	 */
+	choiceFinish: string;
+	choiceFinishHint: string;
 	/** The accessible names of the drawn charts: a dot cluster's option, a disc. */
 	resultsVoteCount: PluralForms;
 	resultsPieChart: string;
@@ -627,6 +656,22 @@ const en: Dict = {
 	},
 	resultsCorrectMark: "correct",
 	resultsCorrectAnswer: "Correct answer",
+	choiceYourChoice: "your choice",
+	choiceYourChoiceSpoken: "Your choice: {answers}.",
+	choiceSolution: {
+		one: "Correct answer: {answers}",
+		other: "Correct answers: {answers}",
+	},
+	choiceMultiShareNote: "Percent of the people who answered; the total can exceed 100%",
+	choiceCorrectLabel: "Correct",
+	choiceYourChoiceLabel: "Your choice",
+	choiceWrongAnswer: "Wrong answer",
+	choiceSelectedCount: {
+		one: "{count} selected",
+		other: "{count} selected",
+	},
+	choiceFinish: "Done",
+	choiceFinishHint: "After this you will see the solution and can no longer change anything.",
 	resultsVoteCount: {
 		one: "{count} vote",
 		other: "{count} votes",
@@ -921,6 +966,22 @@ const de: Dict = {
 	},
 	resultsCorrectMark: "richtig",
 	resultsCorrectAnswer: "Richtige Antwort",
+	choiceYourChoice: "deine Wahl",
+	choiceYourChoiceSpoken: "Deine Wahl: {answers}.",
+	choiceSolution: {
+		one: "Richtige Antwort: {answers}",
+		other: "Richtige Antworten: {answers}",
+	},
+	choiceMultiShareNote: "Prozent der Personen, die geantwortet haben; die Summe kann über 100 % liegen",
+	choiceCorrectLabel: "Richtig",
+	choiceYourChoiceLabel: "Deine Wahl",
+	choiceWrongAnswer: "Falsche Antwort",
+	choiceSelectedCount: {
+		one: "{count} gewählt",
+		other: "{count} gewählt",
+	},
+	choiceFinish: "Fertig",
+	choiceFinishHint: "Danach siehst du die Lösung und kannst nichts mehr ändern.",
 	resultsVoteCount: {
 		one: "{count} Stimme",
 		other: "{count} Stimmen",
@@ -1217,6 +1278,22 @@ const fr: Dict = {
 	},
 	resultsCorrectMark: "correct",
 	resultsCorrectAnswer: "Bonne réponse",
+	choiceYourChoice: "votre choix",
+	choiceYourChoiceSpoken: "Votre choix : {answers}.",
+	choiceSolution: {
+		one: "Bonne réponse : {answers}",
+		other: "Bonnes réponses : {answers}",
+	},
+	choiceMultiShareNote: "Pourcentage des personnes qui ont répondu ; le total peut dépasser 100 %",
+	choiceCorrectLabel: "Correct",
+	choiceYourChoiceLabel: "Votre choix",
+	choiceWrongAnswer: "Mauvaise réponse",
+	choiceSelectedCount: {
+		one: "{count} sélectionnée",
+		other: "{count} sélectionnées",
+	},
+	choiceFinish: "Terminé",
+	choiceFinishHint: "Ensuite, vous voyez la solution et ne pouvez plus rien modifier.",
 	resultsVoteCount: {
 		one: "{count} vote",
 		other: "{count} votes",
@@ -1513,6 +1590,22 @@ const es: Dict = {
 	},
 	resultsCorrectMark: "correcta",
 	resultsCorrectAnswer: "Respuesta correcta",
+	choiceYourChoice: "tu elección",
+	choiceYourChoiceSpoken: "Tu elección: {answers}.",
+	choiceSolution: {
+		one: "Respuesta correcta: {answers}",
+		other: "Respuestas correctas: {answers}",
+	},
+	choiceMultiShareNote: "Porcentaje de las personas que respondieron; el total puede superar el 100 %",
+	choiceCorrectLabel: "Correcta",
+	choiceYourChoiceLabel: "Tu elección",
+	choiceWrongAnswer: "Respuesta incorrecta",
+	choiceSelectedCount: {
+		one: "{count} seleccionada",
+		other: "{count} seleccionadas",
+	},
+	choiceFinish: "Listo",
+	choiceFinishHint: "Después verás la solución y ya no podrás cambiar nada.",
 	resultsVoteCount: {
 		one: "{count} voto",
 		other: "{count} votos",
@@ -1808,6 +1901,22 @@ const it: Dict = {
 	},
 	resultsCorrectMark: "corretta",
 	resultsCorrectAnswer: "Risposta corretta",
+	choiceYourChoice: "la tua scelta",
+	choiceYourChoiceSpoken: "La tua scelta: {answers}.",
+	choiceSolution: {
+		one: "Risposta corretta: {answers}",
+		other: "Risposte corrette: {answers}",
+	},
+	choiceMultiShareNote: "Percentuale delle persone che hanno risposto; il totale può superare il 100%",
+	choiceCorrectLabel: "Corretta",
+	choiceYourChoiceLabel: "La tua scelta",
+	choiceWrongAnswer: "Risposta sbagliata",
+	choiceSelectedCount: {
+		one: "{count} selezionata",
+		other: "{count} selezionate",
+	},
+	choiceFinish: "Fatto",
+	choiceFinishHint: "Dopo vedrai la soluzione e non potrai più cambiare nulla.",
 	resultsVoteCount: {
 		one: "{count} voto",
 		other: "{count} voti",
@@ -2103,6 +2212,22 @@ const pt: Dict = {
 	},
 	resultsCorrectMark: "correta",
 	resultsCorrectAnswer: "Resposta correta",
+	choiceYourChoice: "sua escolha",
+	choiceYourChoiceSpoken: "Sua escolha: {answers}.",
+	choiceSolution: {
+		one: "Resposta correta: {answers}",
+		other: "Respostas corretas: {answers}",
+	},
+	choiceMultiShareNote: "Porcentagem das pessoas que responderam; o total pode passar de 100%",
+	choiceCorrectLabel: "Correta",
+	choiceYourChoiceLabel: "Sua escolha",
+	choiceWrongAnswer: "Resposta errada",
+	choiceSelectedCount: {
+		one: "{count} selecionada",
+		other: "{count} selecionadas",
+	},
+	choiceFinish: "Concluído",
+	choiceFinishHint: "Depois vês a solução e já não podes alterar nada.",
 	resultsVoteCount: {
 		one: "{count} voto",
 		other: "{count} votos",
@@ -2397,6 +2522,22 @@ const nl: Dict = {
 	},
 	resultsCorrectMark: "goed",
 	resultsCorrectAnswer: "Goed antwoord",
+	choiceYourChoice: "jouw keuze",
+	choiceYourChoiceSpoken: "Jouw keuze: {answers}.",
+	choiceSolution: {
+		one: "Goed antwoord: {answers}",
+		other: "Goede antwoorden: {answers}",
+	},
+	choiceMultiShareNote: "Percentage van de mensen die antwoordden; het totaal kan boven 100% uitkomen",
+	choiceCorrectLabel: "Goed",
+	choiceYourChoiceLabel: "Jouw keuze",
+	choiceWrongAnswer: "Fout antwoord",
+	choiceSelectedCount: {
+		one: "{count} geselecteerd",
+		other: "{count} geselecteerd",
+	},
+	choiceFinish: "Klaar",
+	choiceFinishHint: "Daarna zie je de oplossing en kun je niets meer wijzigen.",
 	resultsVoteCount: {
 		one: "{count} stem",
 		other: "{count} stemmen",
