@@ -88,37 +88,7 @@ What follows from that, and bites if you forget it:
   host or deploy path. Take an unfamiliar identifier here as something other
   than an old spelling of this product, and do not reintroduce one.
 
-## Branches, commits and pushes — not yours to make
-
-Isolated work happens on a **`workbatch/<random-id>`** branch. The
-`task/<slug>` namespace is **retired** — never cut a new `task/*` branch. In a
-fork the `workbatch/*` convention is optional: name branches as you like.
-
-- **Reuse before inventing.** If the repo is already on an isolation branch — a
-  `workbatch/*` one, or a legacy `task/*` one — stay on it and append there. A
-  fresh id is for work that starts from a clean `main`.
-- **The id carries no meaning.** It is a random token, not a summary. One
-  workbatch is a shared home for several sessions, so it may hold unrelated work.
-- **Legacy `task/*` branches remain valid history**, in the private predecessor
-  repository this tree was snapshotted from; nothing was migrated, rewritten or
-  deleted. This repository has none, and what is retired is the *creation* of new
-  ones, so on a clean `main` you cut a `workbatch/*` branch.
-
-Some work here is driven by an automated session runner, and in that mode git is
-owned by a post-session hook rather than by the agent:
-
-- The **in-session coding agent completes its work and stops — it does not
-  commit, create branches, or push.** It leaves all changes uncommitted in the
-  working tree.
-- The **post-session hook is the authoritative and sole committer, brancher,
-  and pusher.** It opens or reuses the isolation branch, stages and commits the
-  changes, and pushes.
-
-If you are not running under such a hook — a human, or an agent invoked
-directly — there is nothing to own this for you, so the general discipline
-applies unchanged: branch, commit and push yourself.
-
-### Where work happens
+## Where work happens
 
 **Maintainers** develop in a private copy of this repository and promote
 finished work here, one workbatch at a time; read

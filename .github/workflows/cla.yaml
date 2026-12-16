@@ -77,8 +77,7 @@ name: CLA
 #
 # THE ORDER OF THOSE THREE IS THE WHOLE TRAP, and it caught this file once. A
 # commit permalink cannot name the commit that introduces a new `CLA.md` until
-# that commit exists, and here the author of a change is not its committer
-# (AGENTS.md, "Branches, commits and pushes"). So a version bump lands the text
+# that commit exists. So a version bump lands the text
 # first and re-pins second, and in the window between them the bot would link a
 # signer to the *previous* version while recording their signature against the
 # new store — assent to a text nobody showed them, over grants that differ

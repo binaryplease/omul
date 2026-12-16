@@ -198,10 +198,10 @@ function scanFile(file: string, contents: string): Occurrence[] {
 
 /**
  * The tree the extraction would copy: every tracked file, plus every
- * not-yet-ignored untracked one. The untracked half matters because the
- * session runner's post-session hook is what commits — an agent leaves its new
- * files in the working tree, so a guard that only saw `--cached` would clear a
- * file the very next step commits.
+ * not-yet-ignored untracked one. The untracked half matters because a new
+ * file stays untracked until it is committed, and the guard runs before that
+ * commit, so a guard that only saw `--cached` would clear a file the next
+ * commit adds.
  */
 function candidateFiles(): string[] {
 	const listing = Bun.spawnSync(

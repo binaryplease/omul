@@ -240,8 +240,8 @@ describe("the contact route is real, singular and identical in every file", () =
 	 * The surface a reader meets before opening any directory: every file at the
 	 * repository root, plus `.github/`. Tracked and not-yet-ignored untracked
 	 * files both, for the reason `scripts/guard-publication-residue.ts` gives —
-	 * the post-session hook is what commits, so a `--cached` list would clear a
-	 * file the very next step commits.
+	 * a new file stays untracked until it is committed, so a `--cached` list
+	 * would clear a file the next commit adds.
 	 */
 	function surfaceFiles(): string[] {
 		const listing = Bun.spawnSync(
@@ -330,9 +330,7 @@ describe("the CLA and the check that enforces it say the same thing", () => {
 		// Held offline against the repository's own log rather than by fetching
 		// the URL, so it measures in a clone with no network. The skip is the
 		// load-bearing part: a commit permalink cannot name the commit that
-		// carries a new CLA.md until that commit exists, and in this repository
-		// the change's author does not make it — the post-session hook does
-		// (AGENTS.md, "Branches, commits and pushes"). So while CLA.md is still
+		// carries a new CLA.md until that commit exists. So while CLA.md is still
 		// uncommitted the pin is unfinishable and this says nothing; the moment
 		// it is committed, this goes red and stays red until the re-pin lands.
 		const pinned = workflow.match(
