@@ -145,9 +145,8 @@ requirement covers, move its `status` and append an entry here; see the
 **untriaged** (`triage list --untriaged`) while it still has status `pending`,
 no tags and no triage note.
 
-The catalog does not record which branch a requirement's work landed on — that
-is git's to answer. The commit that closes a requirement is the implementation
-commit, and the merge commit names the branch.
+The catalog does not record which branch or commit a requirement's work landed
+on — that is git's to answer.
 
 Which git, though, depends on when: this repository's history begins at a
 clean-slate snapshot, and anything closed before it is not answered by `git log`

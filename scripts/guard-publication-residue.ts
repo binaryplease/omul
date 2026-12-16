@@ -16,14 +16,12 @@
 //
 // It once refused the internal work queue's task identifiers as well
 // (REQ163 class 3). That class was **retired by owner decision on 2026-08-31**
-// and is no longer a disclosure this repository sweeps: every commit is
-// stamped with such an identifier by the session runner, the published tree
-// goes on collecting them as development continues, and a chase in which each
-// cleanup leaves the next one's residue costs more than the identifiers
-// disclose. So a work-queue identifier may sit anywhere in this tree — a
-// requirement body, a commit trailer, ordinary prose — and nothing here
-// refuses it. Do not re-add it: the retirement is a decision, not an omission,
-// and REQ163's log records it.
+// and is no longer a disclosure this repository sweeps: new identifiers keep
+// arriving with new work, and a chase in which each cleanup leaves the next
+// one's residue costs more than the identifiers disclose. So a work-queue
+// identifier may sit anywhere in this tree — a requirement body, a commit
+// trailer, ordinary prose — and nothing here refuses it. Do not re-add it:
+// the retirement is a decision, not an omission, and REQ163's log records it.
 //
 // Class 4, the internal decision-record identifiers, is still deferred whole,
 // so there is nothing yet for this guard to hold on its behalf either.
@@ -198,10 +196,10 @@ function scanFile(file: string, contents: string): Occurrence[] {
 
 /**
  * The tree the extraction would copy: every tracked file, plus every
- * not-yet-ignored untracked one. The untracked half matters because the
- * session runner's post-session hook is what commits — an agent leaves its new
- * files in the working tree, so a guard that only saw `--cached` would clear a
- * file the very next step commits.
+ * not-yet-ignored untracked one. The untracked half matters because a new
+ * file stays untracked until it is committed, and the guard runs before that
+ * commit, so a guard that only saw `--cached` would clear a file the next
+ * commit adds.
  */
 function candidateFiles(): string[] {
 	const listing = Bun.spawnSync(

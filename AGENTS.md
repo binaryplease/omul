@@ -88,40 +88,10 @@ What follows from that, and bites if you forget it:
   host or deploy path. Take an unfamiliar identifier here as something other
   than an old spelling of this product, and do not reintroduce one.
 
-## Branches, commits and pushes — not yours to make
-
-Isolated work happens on a **`workbatch/<random-id>`** branch. The
-`task/<slug>` namespace is **retired** — never cut a new `task/*` branch. In a
-fork the `workbatch/*` convention is optional: name branches as you like.
-
-- **Reuse before inventing.** If the repo is already on an isolation branch — a
-  `workbatch/*` one, or a legacy `task/*` one — stay on it and append there. A
-  fresh id is for work that starts from a clean `main`.
-- **The id carries no meaning.** It is a random token, not a summary. One
-  workbatch is a shared home for several sessions, so it may hold unrelated work.
-- **Legacy `task/*` branches remain valid history**, in the private predecessor
-  repository this tree was snapshotted from; nothing was migrated, rewritten or
-  deleted. This repository has none, and what is retired is the *creation* of new
-  ones, so on a clean `main` you cut a `workbatch/*` branch.
-
-Some work here is driven by an automated session runner, and in that mode git is
-owned by a post-session hook rather than by the agent:
-
-- The **in-session coding agent completes its work and stops — it does not
-  commit, create branches, or push.** It leaves all changes uncommitted in the
-  working tree.
-- The **post-session hook is the authoritative and sole committer, brancher,
-  and pusher.** It opens or reuses the isolation branch, stages and commits the
-  changes, and pushes.
-
-If you are not running under such a hook — a human, or an agent invoked
-directly — there is nothing to own this for you, so the general discipline
-applies unchanged: branch, commit and push yourself.
-
-### Where work happens
+## Where work happens
 
 **Maintainers** develop in a private copy of this repository and promote
-finished work here, one workbatch at a time; read
+finished work here, one branch at a time; read
 [docs/maintaining.md](docs/maintaining.md) before pushing anything. **In a fork
 none of it applies**: name branches as you like and open a pull request against
 `main`. The test suite and the CLA check run on that pull request, and nothing
@@ -201,9 +171,8 @@ answers in its `source` field.
   (`VALID_STATUSES`) — not a corpus-wide vocabulary. `validate` enforces it.
   Status lives here and only here; a BR carries none.
 - **Provenance is git's job, not the catalog's.** A requirement records *what*
-  and *how far*, never which branch carried it: the commit that closes a
-  requirement is the implementation commit, and the merge commit names the
-  branch. For everything closed before the clean-slate snapshot, that git is the
+  and *how far*, never which branch or commit carried it; git answers that. For
+  everything closed before the clean-slate snapshot, that git is the
   private predecessor's — this repository's history does not reach back past its
   initial commit (see "History begins at the clean-slate snapshot").
 - **`task/*.md` is a closed historical log** of past multi-commit work, ending
@@ -336,10 +305,9 @@ decision, and only for naming (REQ176):
   is why three earlier negative-assertion tests were deleted. Do not "clarify"
   it by writing one down.
 - **An internal work-queue task identifier is ordinary text here** (REQ163
-  class 3, retired by the owner on 2026-08-31). Every commit is stamped with one
-  by the session runner and the published tree will go on collecting them, so
-  citing a review by its identifier in a requirement, a docblock or ordinary
-  prose costs nothing and no gate refuses it. Prefer an in-tree reference where
+  class 3, retired by the owner on 2026-08-31). Citing a review by its
+  identifier in a requirement, a docblock or ordinary prose costs nothing and no
+  gate refuses it. Prefer an in-tree reference where
   one exists — a reader of this repository can resolve a `REQ` and cannot
   resolve a ticket — but that is a courtesy, not a rule, and nothing needs
   sweeping.
