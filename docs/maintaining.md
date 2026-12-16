@@ -30,8 +30,7 @@ pushes here by accident.
   `mise run publish:gate -- public/main <branch> --terms <file>`, push it here
   as `publish/<id>` with this repository's URL written out in the push command
   (that deliberate step is the only way a push reaches this repository), and
-  open a pull request. If sessions are working in the checkout, rebase in a
-  `git worktree` of it instead of switching their branch. If the rebase moved
+  open a pull request. If the rebase moved
   the branch, force-push it to the private copy too, so both name the same
   commits. The CLA check and the test suite run on that pull request. If the gate fails on any commit, squash the branch into
   one commit that passes and run the gate again: pushing a branch publishes

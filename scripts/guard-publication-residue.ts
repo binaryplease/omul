@@ -18,9 +18,9 @@
 // (REQ163 class 3). That class was **retired by owner decision on 2026-08-31**
 // and is no longer a disclosure this repository sweeps: new identifiers keep
 // arriving with new work, and a chase in which each cleanup leaves the next
-// one's residue costs more than the identifiers disclose. So a work-queue identifier may sit anywhere in this tree — a
-// requirement body, a commit trailer, ordinary prose — and nothing here
-// refuses it. Do not re-add it: the retirement is a decision, not an omission,
+// one's residue costs more than the identifiers disclose. So a work-queue
+// identifier may sit anywhere in this tree — a requirement body, a commit
+// trailer, ordinary prose — and nothing here refuses it. Do not re-add it: the retirement is a decision, not an omission,
 // and REQ163's log records it.
 //
 // Class 4, the internal decision-record identifiers, is still deferred whole,

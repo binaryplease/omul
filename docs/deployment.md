@@ -6,8 +6,8 @@ See [architecture.md](architecture.md) for the stack itself.
 ## Packaging & deployment
 
 Packaged as a **Docker image** built by `.github/workflows/build.yaml` on every
-push to a branch listed under `on.push.branches` in that workflow, and on every
-`v*` tag.
+push to a branch listed under `on.push.branches` in that workflow, on every
+`v*` tag, on pull requests into `main`, and on a manual `workflow_dispatch`.
 
 - **Base image**: `ghcr.io/escherlies/nixnode/nixnode`, **pinned by digest** in
   the `Dockerfile` rather than taken from a floating tag — a floating base means
