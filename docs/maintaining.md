@@ -14,6 +14,13 @@ history. A maintainer's checkout has two remotes: `origin` is the private copy,
 and `public` is this repository with its push URL set to `NO_PUSH`, so nothing
 pushes here by accident.
 
+- **A workbatch is a branch named `workbatch/<random-id>`.** The id is a random
+  token and carries no meaning, and one workbatch may hold unrelated work from
+  several sessions. If the checkout is already on a `workbatch/*` branch, or on
+  a legacy `task/*` one, stay on it and add the work there; a fresh id is for
+  work that starts from a clean `main`. The `task/<slug>` namespace is retired:
+  never cut a new `task/*` branch. The legacy `task/*` branches exist only in
+  the private predecessor repository this tree was snapshotted from.
 - **Workbatch branches live in the private copy.** They are pushed there, never
   here.
 - **The private `main` is never merged into.** It only fast-forwards to this
