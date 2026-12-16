@@ -6,9 +6,8 @@ See [architecture.md](architecture.md) for the stack itself.
 ## Packaging & deployment
 
 Packaged as a **Docker image** built by `.github/workflows/build.yaml` on every
-push to `main` / `workbatch/**`. The workflow still lists `task/**` as a
-trigger, the retired branch namespace; this repository contains no such branch
-and will not grow one.
+push to a branch listed under `on.push.branches` in that workflow, and on every
+`v*` tag.
 
 - **Base image**: `ghcr.io/escherlies/nixnode/nixnode`, **pinned by digest** in
   the `Dockerfile` rather than taken from a floating tag — a floating base means

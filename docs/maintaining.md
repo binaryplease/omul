@@ -14,24 +14,17 @@ history. A maintainer's checkout has two remotes: `origin` is the private copy,
 and `public` is this repository with its push URL set to `NO_PUSH`, so nothing
 pushes here by accident.
 
-- **A workbatch is a branch named `workbatch/<random-id>`.** The id is a random
-  token and carries no meaning, and one workbatch may hold unrelated work from
-  several sessions. If the checkout is already on a `workbatch/*` branch, or on
-  a legacy `task/*` one, stay on it and add the work there; a fresh id is for
-  work that starts from a clean `main`. The `task/<slug>` namespace is retired:
-  never cut a new `task/*` branch. The legacy `task/*` branches exist only in
-  the private predecessor repository this tree was snapshotted from.
-- **Workbatch branches live in the private copy.** They are pushed there, never
+- **Working branches live in the private copy.** They are pushed there, never
   here.
 - **The private `main` is never merged into.** It only fast-forwards to this
   repository's `main` (`mise run sync:public-main`); a branch ruleset there
-  refuses every other update except a repository admin's. Cut new workbatches
+  refuses every other update except a repository admin's. Cut new branches
   from it, so they apply cleanly here.
-- **`rc` is the private copy's staging branch**: `main` plus the workbatches
+- **`rc` is the private copy's staging branch**: `main` plus the branches
   picked for staging, rebuilt whenever needed, built into an image by
   `build.yaml`. It is never merged anywhere and never promoted, because it would
   carry merge commits and unrelated work across.
-- **Promotion moves one workbatch at a time, from the maintainer's checkout.**
+- **Promotion moves one branch at a time, from the maintainer's checkout.**
   No second clone is needed: `public` already cannot be pushed to. Fetch
   `public`, rebase the branch onto `public/main`, run
   `mise run publish:gate -- public/main <branch> --terms <file>`, push it here

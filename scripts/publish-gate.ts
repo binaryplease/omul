@@ -2,7 +2,7 @@
 // ── Publish gate ──────────────────────────────────────────────────────
 //
 // Maintainers develop in a private copy of this tree. Finished work reaches
-// this repository only by promotion: one workbatch branch, rebased onto this
+// this repository only by promotion: one branch, rebased onto this
 // repository's `main`, pushed here and merged through a pull request. Pushing a
 // branch publishes every commit on it — a commit that added a line and the
 // next one that removed it are both readable for good — so the gate checks the
